@@ -97,6 +97,7 @@ object JsRuntimePrelude {
 
         const FontWeight = { Normal: "normal", Medium: "medium", SemiBold: "bold", Bold: "bold" };
         const TextOverflow = { Ellipsis: "ellipsis", Clip: "clip" };
+        const ContentScale = { Fit: "fit", Crop: "crop", FillBounds: "fillBounds" };
         const Arrangement = {
           Start: "start", Center: "center", End: "end",
           Top: "top", Bottom: "bottom",
@@ -360,20 +361,44 @@ object JsRuntimePrelude {
 
         function Image(url, arg2, arg3) {
           let mod = {}, opts = {};
-          if (__isMod(arg2)) { mod = arg2.__props; opts = arg3 || {}; }
-          else if (__isOpts(arg2)) opts = arg2;
+          if (__isMod(arg2)) {
+            mod = arg2.__props || {};
+            if (__isOpts(arg3)) opts = arg3;
+          } else if (__isOpts(arg2)) {
+            opts = arg2;
+            if (__isMod(arg3)) mod = arg3.__props || {};
+          } else if (__isOpts(arg3)) {
+            opts = arg3;
+          } else if (__isMod(arg3)) {
+            mod = arg3.__props || {};
+          }
+          const rawW = opts.width !== undefined ? Number(opts.width)
+            : (opts.size !== undefined ? Number(opts.size)
+              : (mod.width !== undefined ? Number(mod.width) : 40));
+          const rawH = opts.height !== undefined ? Number(opts.height)
+            : (opts.size !== undefined ? Number(opts.size)
+              : (mod.height !== undefined ? Number(mod.height) : 40));
+          const w = (Number.isFinite(rawW) && rawW > 0) ? Math.round(rawW) : 40;
+          const h = (Number.isFinite(rawH) && rawH > 0) ? Math.round(rawH) : 40;
+          const cornerRadius = opts.cornerRadius !== undefined
+            ? Math.round(Number(opts.cornerRadius) || 0)
+            : (mod.cornerRadius !== undefined ? Math.round(Number(mod.cornerRadius) || 0) : 12);
           const node = {
             type: "Image",
-            url: String(url),
-            width: Math.round(opts.width || mod.width || 40),
-            height: Math.round(opts.height || mod.height || 40),
-            cornerRadius: opts.cornerRadius !== undefined ? Math.round(opts.cornerRadius) : 12,
-            contentScale: opts.contentScale || "fit"
+            url: url === null || url === undefined ? "" : String(url),
+            width: w,
+            height: h,
+            cornerRadius: cornerRadius,
+            contentScale: opts.contentScale ? String(opts.contentScale) : "fit"
           };
+          if (mod.padding !== undefined) node.padding = mod.padding;
+          if (mod.backgroundColor !== undefined) node.backgroundColor = mod.backgroundColor;
+          if (mod.weight !== undefined) node.weight = mod.weight;
           if (mod.onTap || opts.onTap) node.onTap = __normalizeAction(mod.onTap || opts.onTap);
           return node;
         }
 
         var widget = null;
+        var __glc_out = "";
     """.trimIndent()
 }

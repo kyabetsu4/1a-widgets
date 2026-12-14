@@ -1,17 +1,21 @@
 package com.glancecanvas.engine
 
+import android.annotation.SuppressLint
 import android.content.Context
+import android.webkit.WebView
 import androidx.javascriptengine.JavaScriptIsolate
 import androidx.javascriptengine.JavaScriptSandbox
 import com.glancecanvas.schema.BlueprintJson
 import com.glancecanvas.schema.UiNode
 import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.Json
 import org.json.JSONObject
 import java.util.Locale
 import java.util.TimeZone
@@ -24,27 +28,39 @@ sealed class JsRenderResult {
 }
 
 /**
- * Sandboxed V8 JavaScript widget runtime powered by AndroidX JavaScriptEngine.
- * Executes Compose-style JS widgets (`widget = { initialState, render(ctx), onAction(ctx, action) }`)
- * off the main thread and returns a native [UiNode] tree for Jetpack Glance & Compose.
+ * Sandboxed V8 JavaScript widget runtime.
+ * Primary engine: AndroidX JavaScriptEngine (isolated off-main-thread V8 process) with automatic
+ * dead-sandbox recovery.
+ * Fallback engine: Headless WebView.evaluateJavascript (same V8 + Intl engine) whenever the
+ * isolated sandbox service cannot bind (e.g. background broadcast receiver or OEM restriction).
  */
 object JsWidgetEngine {
 
     private val sandboxMutex = Mutex()
+    private val webViewMutex = Mutex()
 
     @Volatile
     private var sharedSandbox: JavaScriptSandbox? = null
 
-    private suspend fun getSandbox(context: Context): JavaScriptSandbox? {
+    private suspend fun getSandbox(context: Context, forceReconnect: Boolean = false): JavaScriptSandbox? {
         if (!JavaScriptSandbox.isSupported()) return null
-        sharedSandbox?.let { return it }
-        return sandboxMutex.withLock {
+        if (!forceReconnect) {
             sharedSandbox?.let { return it }
-            runCatching {
-                JavaScriptSandbox.createConnectedInstanceAsync(context.applicationContext)
-                    .awaitFuture()
-                    .also { sharedSandbox = it }
-            }.getOrNull()
+        }
+        return sandboxMutex.withLock {
+            if (forceReconnect) {
+                runCatching { sharedSandbox?.close() }
+                sharedSandbox = null
+            } else {
+                sharedSandbox?.let { return it }
+            }
+            withTimeoutOrNull(3_000L) {
+                runCatching {
+                    JavaScriptSandbox.createConnectedInstanceAsync(context.applicationContext)
+                        .awaitFuture()
+                        .also { sharedSandbox = it }
+                }.getOrNull()
+            }
         }
     }
 
@@ -56,9 +72,6 @@ object JsWidgetEngine {
         state: Map<String, String>,
         data: Map<String, String>
     ): JsRenderResult = withContext(Dispatchers.Default) {
-        val sandbox = getSandbox(context)
-            ?: return@withContext JsRenderResult.Error("AndroidX JavaScriptSandbox is unavailable on this device")
-
         val sizeClass = classifySize(widthDp, heightDp)
         val fontScale = context.resources.configuration.fontScale.coerceIn(0.85f, 1.5f)
         val ctxJson = JSONObject().apply {
@@ -98,13 +111,14 @@ object JsWidgetEngine {
                   }
                   return JSON.stringify({ root: tree, initialState: initState });
                 })();
-                """.trimIndent()
+                """.trimIndent().replace(
+                    "return JSON.stringify({ root: tree, initialState: initState });\n})();",
+                    "__glc_out = JSON.stringify({ root: tree, initialState: initState });\n  return __glc_out;\n})();"
+                )
             )
         }
 
-        val rawOutput = evaluateInIsolate(sandbox, fullCode)
-            ?: return@withContext JsRenderResult.Error("JS widget timed out")
-
+        val rawOutput = evaluateWithFallback(context, fullCode)
         return@withContext rawOutput.fold(
             onSuccess = { jsonStr ->
                 runCatching {
@@ -139,8 +153,6 @@ object JsWidgetEngine {
         actionName: String,
         actionPayload: String
     ): Map<String, String>? = withContext(Dispatchers.Default) {
-        val sandbox = getSandbox(context) ?: return@withContext null
-
         val ctxJson = JSONObject().apply {
             put("now", System.currentTimeMillis())
             put("timeZone", TimeZone.getDefault().id)
@@ -185,11 +197,14 @@ object JsWidgetEngine {
                   }
                   return JSON.stringify(out);
                 })();
-                """.trimIndent()
+                """.trimIndent().replace(
+                    "return JSON.stringify(out);\n})();",
+                    "__glc_out = JSON.stringify(out);\n  return __glc_out;\n})();"
+                )
             )
         }
 
-        val rawOutput = evaluateInIsolate(sandbox, fullCode) ?: return@withContext null
+        val rawOutput = evaluateWithFallback(context, fullCode)
         rawOutput.getOrNull()?.let { jsonStr ->
             runCatching {
                 val obj = JSONObject(jsonStr)
@@ -210,10 +225,37 @@ object JsWidgetEngine {
         else -> "small"
     }
 
+    private suspend fun evaluateWithFallback(context: Context, code: String): Result<String> {
+        // 1. Primary: AndroidX JavaScriptSandbox (isolated V8)
+        val firstSandbox = getSandbox(context, forceReconnect = false)
+        if (firstSandbox != null) {
+            val firstAttempt = evaluateInIsolate(firstSandbox, code)
+            if (firstAttempt.isSuccess) return firstAttempt
+
+            // If the isolate/sandbox died in the background, reconnect once and retry
+            val errMsg = firstAttempt.exceptionOrNull()?.message.orEmpty()
+            val isJsSyntaxOrRuntimeError = errMsg.contains("Error:", ignoreCase = false) &&
+                !errMsg.contains("dead", ignoreCase = true) &&
+                !errMsg.contains("closed", ignoreCase = true)
+            if (isJsSyntaxOrRuntimeError) {
+                return firstAttempt
+            }
+
+            val reconnected = getSandbox(context, forceReconnect = true)
+            if (reconnected != null) {
+                val retryAttempt = evaluateInIsolate(reconnected, code)
+                if (retryAttempt.isSuccess) return retryAttempt
+            }
+        }
+
+        // 2. Fallback: Headless WebView V8 evaluation on Main thread
+        return evaluateInWebViewFallback(context, code)
+    }
+
     private suspend fun evaluateInIsolate(
         sandbox: JavaScriptSandbox,
         code: String
-    ): Result<String>? {
+    ): Result<String> {
         var isolate: JavaScriptIsolate? = null
         return try {
             isolate = sandbox.createIsolate()
@@ -221,15 +263,64 @@ object JsWidgetEngine {
                 runCatching {
                     isolate.evaluateJavaScriptAsync(code).awaitFuture()
                 }
-            }
+            } ?: Result.failure(IllegalStateException("JS isolate timed out"))
         } catch (t: Throwable) {
-            // Reset sandbox if the remote isolate process crashed
-            if (t.message?.contains("dead", ignoreCase = true) == true) {
-                sharedSandbox = null
-            }
+            sharedSandbox = null
             Result.failure(t)
         } finally {
             runCatching { isolate?.close() }
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private suspend fun evaluateInWebViewFallback(
+        context: Context,
+        code: String
+    ): Result<String> = webViewMutex.withLock {
+        withContext(Dispatchers.Main) {
+            var webView: WebView? = null
+            try {
+                webView = WebView(context.applicationContext).apply {
+                    settings.javaScriptEnabled = true
+                    settings.allowFileAccess = false
+                    settings.allowContentAccess = false
+                }
+                val wrapped = """
+                    (function() {
+                      try {
+                        var __glc_out = "";
+                        $code
+                        return JSON.stringify({ ok: true, value: String(__glc_out) });
+                      } catch (e) {
+                        return JSON.stringify({ ok: false, error: String(e && e.message ? e.message : e) });
+                      }
+                    })();
+                """.trimIndent()
+
+                val deferred = CompletableDeferred<String?>()
+                webView.evaluateJavascript(wrapped) { raw ->
+                    if (!deferred.isCompleted) deferred.complete(raw)
+                }
+
+                val rawJson = withTimeoutOrNull(4_000L) { deferred.await() }
+                    ?: return@withContext Result.failure(IllegalStateException("JS fallback timed out"))
+
+                if (rawJson == "null") {
+                    return@withContext Result.failure(IllegalStateException("JS fallback returned null"))
+                }
+
+                val unquoted = Json.decodeFromString<String>(rawJson)
+                val envelope = JSONObject(unquoted)
+                if (envelope.optBoolean("ok", false)) {
+                    Result.success(envelope.getString("value"))
+                } else {
+                    Result.failure(IllegalStateException(envelope.optString("error", "JS error")))
+                }
+            } catch (t: Throwable) {
+                Result.failure(t)
+            } finally {
+                runCatching { webView?.destroy() }
+            }
         }
     }
 
