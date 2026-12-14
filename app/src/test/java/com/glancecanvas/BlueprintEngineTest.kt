@@ -141,6 +141,86 @@ class BlueprintEngineTest {
     }
 
     @Test
+    fun imageCache_collectsImagesRecursivelyIncludingLazyColumn() {
+        val spriteIds = listOf(478, 591, 727, 892, 987, 1004, 1021, 1022, 1023, 1024)
+        val rows = spriteIds.chunked(2).map { pair ->
+            UiNode.RowNode(
+                children = pair.map { id ->
+                    UiNode.ImageNode(
+                        url = "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/$id.png",
+                        width = 36,
+                        height = 36,
+                        cornerRadius = 0,
+                        contentScale = "fit"
+                    )
+                }
+            )
+        }
+        val root = UiNode.BoxNode(
+            children = listOf(
+                UiNode.ColumnNode(
+                    children = listOf(
+                        UiNode.LazyColumnNode(children = rows)
+                    )
+                )
+            )
+        )
+
+        val collected = ImageCache.collectImageNodes(root)
+        assertEquals(10, collected.size)
+        assertTrue(collected.first().url.endsWith("/478.png"))
+        assertTrue(collected.last().url.endsWith("/1024.png"))
+    }
+
+    @Test
+    fun imageCache_downsamplingCapsAt256PxAndNeverUpscalesSprites() {
+        // 40dp at 3x density = 120px (< 256px cap)
+        assertEquals(120, ImageCache.computeTargetMaxPx(40, 40, 3.0f))
+        // 200dp at 3x density = 600px -> capped at 256px for Binder safety
+        assertEquals(ImageCache.MAX_BITMAP_EDGE_PX, ImageCache.computeTargetMaxPx(200, 200, 3.0f))
+        // 96x96 PokéAPI sprite should never be upscaled
+        assertEquals(96 to 96, ImageCache.computeScaledDimensions(96, 96, 256))
+        // 1024x512 remote image scales down preserving aspect ratio
+        assertEquals(256 to 128, ImageCache.computeScaledDimensions(1024, 512, 256))
+        // Power-of-2 inSampleSize for 1024px -> 256px is 4
+        assertEquals(4, ImageCache.calculateInSampleSize(1024, 1024, 256))
+        assertEquals(1, ImageCache.calculateInSampleSize(96, 96, 256))
+    }
+
+    @Test
+    fun imageNode_deserializesModifierAndScaleFields() {
+        val json = """
+            {
+              "id": "vgc-pairings",
+              "name": "VGC Pairings",
+              "root": {
+                "type": "Image",
+                "url": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/478.png",
+                "width": 36,
+                "height": 36,
+                "cornerRadius": 0,
+                "contentScale": "crop",
+                "padding": 2,
+                "backgroundColor": "surfaceContainerHigh",
+                "weight": 1.0,
+                "onTap": { "type": "js_action", "name": "toggleMode", "payload": "leads" }
+              }
+            }
+        """.trimIndent()
+        val result = BlueprintParser.parse(json)
+        assertTrue("Expected Success, got $result", result is BlueprintParseResult.Success)
+        val img = (result as BlueprintParseResult.Success).blueprint.root as UiNode.ImageNode
+        assertEquals(36, img.width)
+        assertEquals(36, img.height)
+        assertEquals(0, img.cornerRadius)
+        assertEquals("crop", img.contentScale)
+        assertEquals(2, img.padding)
+        assertEquals("surfaceContainerHigh", img.backgroundColor)
+        assertEquals(1.0f, img.weight)
+        assertTrue(img.onTap is TapAction.JsAction)
+    }
+
+    @Test
     fun firebasePayloadUnwrapper_handlesBothJsonObjectsAndEncodedStrings() {
         val rawObj = """{"id":"btc","name":"BTC"}"""
         val encodedStr = "\"{\\\"id\\\":\\\"btc\\\",\\\"name\\\":\\\"BTC\\\"}\""

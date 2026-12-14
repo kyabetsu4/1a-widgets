@@ -1,16 +1,19 @@
 package com.glancecanvas.widget
 
+import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
-import android.content.res.Configuration
-import android.os.Build
-import android.os.Bundle
-import android.util.SizeF
+import android.content.Intent
+import android.graphics.Bitmap
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.glance.GlanceId
 import androidx.glance.GlanceTheme
+import androidx.glance.LocalSize
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
@@ -25,7 +28,7 @@ import com.glancecanvas.engine.BindingResolver
 import com.glancecanvas.engine.GlanceInterpreter
 import com.glancecanvas.engine.HtmlWidgetRenderer
 import com.glancecanvas.engine.ImageCache
-import com.glancecanvas.engine.JsRenderResult
+import com.glancecanvas.engine.JsResponsiveRenderResult
 import com.glancecanvas.engine.JsWidgetEngine
 import com.glancecanvas.schema.BlueprintParseResult
 import com.glancecanvas.schema.BlueprintParser
@@ -39,7 +42,14 @@ import kotlinx.coroutines.launch
 
 class DynamicCanvasWidget : GlanceAppWidget() {
 
-    override val sizeMode: SizeMode = SizeMode.Exact
+    /**
+     * Pre-renders all 3 responsive buckets (`small`, `wide`, `large`) into a single Android 12+
+     * `RemoteViews(Map<SizeF, RemoteViews>)` map so the launcher swaps layouts in 0ms as you drag
+     * the resize handles—no app wake-up, no V8 cold start, no double-flash.
+     */
+    override val sizeMode: SizeMode = SizeMode.Responsive(
+        setOf(SIZE_SMALL, SIZE_WIDE, SIZE_LARGE)
+    )
     override val stateDefinition = PreferencesGlanceStateDefinition
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
@@ -48,8 +58,6 @@ class DynamicCanvasWidget : GlanceAppWidget() {
         val appWidgetId = runCatching {
             GlanceAppWidgetManager(context).getAppWidgetId(id)
         }.getOrDefault(-1)
-
-        val (actualWidthDp, actualHeightDp) = readWidgetSizeDp(context, appWidgetId)
 
         val glancePrefs: Preferences? = runCatching {
             getAppWidgetState(context, PreferencesGlanceStateDefinition, id)
@@ -96,29 +104,38 @@ class DynamicCanvasWidget : GlanceAppWidget() {
             is BlueprintParseResult.Error -> emptyMap()
         }
 
-        var jsTree: UiNode? = null
+        var jsTrees: Map<String, UiNode> = emptyMap()
         var jsError: String? = null
 
         if (parseResult is BlueprintParseResult.Success && parseResult.blueprint.isJsWidget) {
             val bp = parseResult.blueprint
-            val w = actualWidthDp.takeIf { it > 0 } ?: bp.widthDp
-            val h = actualHeightDp.takeIf { it > 0 } ?: bp.heightDp
             when (
-                val res = JsWidgetEngine.render(
+                val res = JsWidgetEngine.renderResponsive(
                     context = context,
                     script = bp.script!!,
-                    widthDp = w,
-                    heightDp = h,
                     state = bp.initialState + widgetState,
                     data = cachedData
                 )
             ) {
-                is JsRenderResult.Success -> {
-                    ImageCache.prefetchAll(context, res.root, resolvedData)
-                    jsTree = res.root
-                }
-                is JsRenderResult.Error -> jsError = res.message
+                is JsResponsiveRenderResult.Success -> jsTrees = res.trees
+                is JsResponsiveRenderResult.Error -> jsError = res.message
             }
+        }
+
+        val treesToPrefetch: List<UiNode> = when {
+            jsTrees.isNotEmpty() -> jsTrees.values.toList()
+            parseResult is BlueprintParseResult.Success && parseResult.blueprint.root != null ->
+                listOf(parseResult.blueprint.root)
+            else -> emptyList()
+        }
+        val preloadedImages: Map<String, Bitmap> = if (treesToPrefetch.isNotEmpty()) {
+            ImageCache.prefetchAll(
+                context = context,
+                roots = treesToPrefetch,
+                data = resolvedData
+            )
+        } else {
+            emptyMap()
         }
 
         val renderedBitmap = if (parseResult is BlueprintParseResult.Success && parseResult.blueprint.isHtmlWidget) {
@@ -134,6 +151,13 @@ class DynamicCanvasWidget : GlanceAppWidget() {
         }
 
         provideContent {
+            val currentSize = LocalSize.current
+            val sizeBucket = JsWidgetEngine.classifySize(
+                widthDp = currentSize.width.value.toInt(),
+                heightDp = currentSize.height.value.toInt()
+            )
+            val activeJsTree = jsTrees[sizeBucket] ?: jsTrees["small"] ?: jsTrees.values.firstOrNull()
+
             GlanceTheme {
                 when (parseResult) {
                     is BlueprintParseResult.Success -> {
@@ -146,12 +170,13 @@ class DynamicCanvasWidget : GlanceAppWidget() {
                                 )
                             }
 
-                            jsTree != null -> {
+                            activeJsTree != null -> {
                                 GlanceInterpreter.RenderRoot(
                                     widgetId = resolvedWidgetId,
-                                    root = jsTree,
+                                    root = activeJsTree,
                                     data = resolvedData,
-                                    onTap = bp.onTap
+                                    onTap = bp.onTap,
+                                    images = preloadedImages
                                 )
                             }
 
@@ -170,7 +195,8 @@ class DynamicCanvasWidget : GlanceAppWidget() {
                                     widgetId = resolvedWidgetId,
                                     root = bp.root,
                                     data = resolvedData,
-                                    onTap = bp.onTap
+                                    onTap = bp.onTap,
+                                    images = preloadedImages
                                 )
                             }
                         }
@@ -187,43 +213,41 @@ class DynamicCanvasWidget : GlanceAppWidget() {
         }
     }
 
-    private fun readWidgetSizeDp(context: Context, appWidgetId: Int): Pair<Int, Int> {
-        if (appWidgetId == -1) return 160 to 160
-        return runCatching {
-            val opts = AppWidgetManager.getInstance(context).getAppWidgetOptions(appWidgetId)
-            val isLandscape = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                @Suppress("DEPRECATION")
-                val sizes = opts.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)
-                if (!sizes.isNullOrEmpty()) {
-                    val chosen = if (isLandscape) {
-                        sizes.maxByOrNull { it.width } ?: sizes.first()
-                    } else {
-                        sizes.maxByOrNull { it.height } ?: sizes.first()
-                    }
-                    return chosen.width.toInt().coerceAtLeast(110) to chosen.height.toInt().coerceAtLeast(80)
-                }
-            }
-
-            // Portrait uses (MIN_WIDTH, MAX_HEIGHT); landscape uses (MAX_WIDTH, MIN_HEIGHT).
-            val w = if (isLandscape) {
-                opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 160)
-            } else {
-                opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 160)
-            }
-            val h = if (isLandscape) {
-                opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 160)
-            } else {
-                opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 160)
-            }
-            w.coerceAtLeast(110) to h.coerceAtLeast(80)
-        }.getOrDefault(160 to 160)
-    }
-
     companion object {
+        private val SIZE_SMALL = DpSize(110.dp, 110.dp)
+        private val SIZE_WIDE = DpSize(210.dp, 110.dp)
+        private val SIZE_LARGE = DpSize(210.dp, 210.dp)
+
         val KEY_WIDGET_ID = stringPreferencesKey("bound_widget_id")
         val KEY_REVISION = longPreferencesKey("render_revision")
+
+        const val ACTION_WIDGET_PINNED = "com.glancecanvas.ACTION_WIDGET_PINNED"
+        const val EXTRA_WIDGET_ID = "extra_widget_id"
+
+        /**
+         * Requests the Android launcher to pin a new home-screen widget pre-bound to [widgetId].
+         * Returns `true` if the launcher accepted the pin request dialog, `false` if unsupported.
+         */
+        fun requestPinToHomeScreen(context: Context, widgetId: String): Boolean {
+            val appWidgetManager = AppWidgetManager.getInstance(context)
+            if (!appWidgetManager.isRequestPinAppWidgetSupported) return false
+
+            val slug = WidgetBlueprint.slugify(widgetId)
+            val provider = ComponentName(context, GlanceCanvasWidgetReceiver::class.java)
+            val callbackIntent = Intent(context, GlanceCanvasWidgetReceiver::class.java).apply {
+                action = ACTION_WIDGET_PINNED
+                putExtra(EXTRA_WIDGET_ID, slug)
+            }
+            val successCallback = PendingIntent.getBroadcast(
+                context,
+                slug.hashCode(),
+                callbackIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+            )
+            return runCatching {
+                appWidgetManager.requestPinAppWidget(provider, null, successCallback)
+            }.getOrDefault(false)
+        }
 
         /**
          * Persists the selected widget ID in BOTH Glance's per-instance state and [BlueprintStore],
@@ -274,30 +298,26 @@ class DynamicCanvasWidget : GlanceAppWidget() {
 class GlanceCanvasWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = DynamicCanvasWidget()
 
-    override fun onAppWidgetOptionsChanged(
-        context: Context,
-        appWidgetManager: AppWidgetManager,
-        appWidgetId: Int,
-        newOptions: Bundle
-    ) {
-        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
-        val pendingResult = goAsync()
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                val manager = GlanceAppWidgetManager(context)
-                val glanceId = runCatching { manager.getGlanceIdBy(appWidgetId) }.getOrNull()
-                if (glanceId != null) {
-                    updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
-                        prefs.toMutablePreferences().apply {
-                            this[DynamicCanvasWidget.KEY_REVISION] = System.currentTimeMillis()
-                        }
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == DynamicCanvasWidget.ACTION_WIDGET_PINNED) {
+            val appWidgetId = intent.getIntExtra(
+                AppWidgetManager.EXTRA_APPWIDGET_ID,
+                AppWidgetManager.INVALID_APPWIDGET_ID
+            )
+            val widgetId = intent.getStringExtra(DynamicCanvasWidget.EXTRA_WIDGET_ID)
+            if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID && !widgetId.isNullOrBlank()) {
+                val pendingResult = goAsync()
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        DynamicCanvasWidget.bindAndUpdate(context.applicationContext, appWidgetId, widgetId)
+                    } finally {
+                        pendingResult.finish()
                     }
-                    DynamicCanvasWidget().update(context, glanceId)
                 }
-            } finally {
-                pendingResult.finish()
             }
+            return
         }
+        super.onReceive(context, intent)
     }
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {

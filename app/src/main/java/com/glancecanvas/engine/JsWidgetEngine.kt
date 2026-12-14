@@ -27,6 +27,15 @@ sealed class JsRenderResult {
     data class Error(val message: String) : JsRenderResult()
 }
 
+sealed class JsResponsiveRenderResult {
+    data class Success(
+        val trees: Map<String, UiNode>,
+        val initialState: Map<String, String>
+    ) : JsResponsiveRenderResult()
+
+    data class Error(val message: String) : JsResponsiveRenderResult()
+}
+
 /**
  * Sandboxed V8 JavaScript widget runtime.
  * Primary engine: AndroidX JavaScriptEngine (isolated off-main-thread V8 process) with automatic
@@ -141,6 +150,105 @@ object JsWidgetEngine {
             },
             onFailure = { err ->
                 JsRenderResult.Error(err.message ?: "JS execution error")
+            }
+        )
+    }
+
+    /**
+     * Evaluates `widget.render(ctx)` for all 3 responsive size buckets (`small`, `wide`, `large`)
+     * in a single V8 invocation so Jetpack Glance `SizeMode.Responsive` can hand Android a
+     * pre-rendered `RemoteViews(Map<SizeF, RemoteViews>)` for 0ms instant launcher resizing.
+     */
+    suspend fun renderResponsive(
+        context: Context,
+        script: String,
+        state: Map<String, String>,
+        data: Map<String, String>
+    ): JsResponsiveRenderResult = withContext(Dispatchers.Default) {
+        val fontScale = context.resources.configuration.fontScale.coerceIn(0.85f, 1.5f)
+        val baseCtxJson = JSONObject().apply {
+            put("now", System.currentTimeMillis())
+            put("timeZone", TimeZone.getDefault().id)
+            put("locale", Locale.getDefault().toLanguageTag())
+            put("fontScale", fontScale.toDouble())
+            put("state", JSONObject(state))
+            put("data", JSONObject(data))
+        }.toString()
+
+        val fullCode = buildString {
+            append(JsRuntimePrelude.CODE)
+            append("\n;\n")
+            append(script)
+            append("\n;\n")
+            append(
+                """
+                (function() {
+                  if (!widget || typeof widget.render !== "function") {
+                    throw new Error("Widget script must define widget = { render(ctx) { ... } }");
+                  }
+                  const baseCtx = $baseCtxJson;
+                  const initState = {};
+                  if (widget.initialState && typeof widget.initialState === "object") {
+                    for (const [k, v] of Object.entries(widget.initialState)) {
+                      initState[k] = String(v);
+                    }
+                  }
+                  const mergedState = Object.assign({}, initState, baseCtx.state);
+                  const presets = [
+                    { key: "small", width: 160, height: 160, size: "small" },
+                    { key: "wide",  width: 320, height: 160, size: "wide" },
+                    { key: "large", width: 320, height: 300, size: "large" }
+                  ];
+                  const trees = {};
+                  for (const p of presets) {
+                    const ctx = Object.assign({}, baseCtx, {
+                      width: p.width,
+                      height: p.height,
+                      size: p.size,
+                      state: Object.assign({}, mergedState)
+                    });
+                    const tree = widget.render(ctx);
+                    if (!tree || typeof tree !== "object" || !tree.type) {
+                      throw new Error("widget.render(ctx) must return a UI node (Surface, Column, Row, Box, etc.)");
+                    }
+                    trees[p.key] = tree;
+                  }
+                  __glc_out = JSON.stringify({ trees: trees, initialState: initState });
+                  return __glc_out;
+                })();
+                """.trimIndent()
+            )
+        }
+
+        val rawOutput = evaluateWithFallback(context, fullCode)
+        return@withContext rawOutput.fold(
+            onSuccess = { jsonStr ->
+                runCatching {
+                    val envelope = JSONObject(jsonStr)
+                    val treesObj = envelope.getJSONObject("trees")
+                    val decodedTrees = linkedMapOf<String, UiNode>()
+                    val treeKeys = treesObj.keys()
+                    while (treeKeys.hasNext()) {
+                        val key = treeKeys.next()
+                        val nodeJson = treesObj.getJSONObject(key).toString()
+                        decodedTrees[key] = BlueprintJson.decodeFromString(UiNode.serializer(), nodeJson)
+                    }
+                    val initObj = envelope.optJSONObject("initialState")
+                    val initMap = mutableMapOf<String, String>()
+                    if (initObj != null) {
+                        val keys = initObj.keys()
+                        while (keys.hasNext()) {
+                            val k = keys.next()
+                            initMap[k] = initObj.optString(k, "")
+                        }
+                    }
+                    JsResponsiveRenderResult.Success(decodedTrees, initMap)
+                }.getOrElse { err ->
+                    JsResponsiveRenderResult.Error("Tree decode error: ${err.message}")
+                }
+            },
+            onFailure = { err ->
+                JsResponsiveRenderResult.Error(err.message ?: "JS execution error")
             }
         )
     }

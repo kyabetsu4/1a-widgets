@@ -31,7 +31,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddToHomeScreen
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -100,6 +104,7 @@ import com.glancecanvas.schema.DefaultBlueprints
 import com.glancecanvas.schema.GeminiSystemPrompt
 import com.glancecanvas.schema.WidgetBlueprint
 import com.glancecanvas.sync.FirebaseBlueprintSync
+import com.glancecanvas.widget.DynamicCanvasWidget
 import com.glancecanvas.worker.WidgetSyncWorker
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -232,6 +237,8 @@ private fun WidgetRepoScreen() {
     var pendingDeleteItem by remember { mutableStateOf<WidgetRepoItem?>(null) }
     var showClearAllConfirm by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
+    var showQuickGuideSheet by remember { mutableStateOf(false) }
+    var showQuickStartBanner by remember { mutableStateOf(true) }
     var isRefreshing by remember { mutableStateOf(false) }
     var previewVersion by remember { mutableIntStateOf(0) }
 
@@ -245,6 +252,21 @@ private fun WidgetRepoScreen() {
         scope.launch {
             snackbarHostState.currentSnackbarData?.dismiss()
             snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    fun copyChatbotPrompt() {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(
+            ClipData.newPlainText("1a-widgets Chatbot Prompt", GeminiSystemPrompt.TEXT)
+        )
+        showMessage("Copied! Paste into ChatGPT, Claude, or Gemini")
+    }
+
+    fun pinWidgetToHomeScreen(widgetId: String, displayName: String) {
+        val requested = DynamicCanvasWidget.requestPinToHomeScreen(context, widgetId)
+        if (!requested) {
+            showMessage("Long-press home screen → Widgets → 1a-widgets to add \"$displayName\"")
         }
     }
 
@@ -366,6 +388,12 @@ private fun WidgetRepoScreen() {
                     }
                 },
                 actions = {
+                    IconButton(onClick = { showQuickGuideSheet = true }) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
+                            contentDescription = "Quick guide"
+                        )
+                    }
                     IconButton(
                         onClick = { syncFromCloudAndRefresh() },
                         enabled = !isRefreshing
@@ -431,6 +459,16 @@ private fun WidgetRepoScreen() {
                 ),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
+                if (showQuickStartBanner) {
+                    item(key = "_quick_start_banner") {
+                        QuickStartBanner(
+                            onCopyPrompt = { copyChatbotPrompt() },
+                            onOpenGuide = { showQuickGuideSheet = true },
+                            onDismiss = { showQuickStartBanner = false }
+                        )
+                    }
+                }
+
                 if (repoItems.isNotEmpty()) {
                     item {
                         Row(
@@ -491,6 +529,7 @@ private fun WidgetRepoScreen() {
                     WidgetGalleryCard(
                         item = item,
                         previewVersion = previewVersion,
+                        onAddToHomeScreen = { pinWidgetToHomeScreen(item.id, item.name) },
                         onRefresh = {
                             scope.launch {
                                 WidgetSyncWorker.syncWidgetNow(context, item.id)
@@ -514,7 +553,8 @@ private fun WidgetRepoScreen() {
                                 editorError = null
                                 editingWidgetId = null
                                 editingJson = ""
-                            }
+                            },
+                            onGuideClick = { showQuickGuideSheet = true }
                         )
                     }
                 }
@@ -931,12 +971,8 @@ private fun WidgetRepoScreen() {
                 ) {
                     OutlinedButton(
                         onClick = {
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            clipboard.setPrimaryClip(
-                                ClipData.newPlainText("1a-widgets Prompt", GeminiSystemPrompt.TEXT)
-                            )
+                            copyChatbotPrompt()
                             showSettingsSheet = false
-                            showMessage("Copied widget prompt")
                         },
                         shape = RoundedCornerShape(999.dp)
                     ) {
@@ -968,12 +1004,117 @@ private fun WidgetRepoScreen() {
             }
         }
     }
+
+    // Chatbot Quick Guide Bottom Sheet (no MCP required)
+    if (showQuickGuideSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showQuickGuideSheet = false },
+            sheetState = sheetState,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            modifier = Modifier
+                                .padding(10.dp)
+                                .size(22.dp),
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                    Column {
+                        Text(
+                            text = "Quick guide",
+                            style = MaterialTheme.typography.headlineSmall
+                        )
+                        Text(
+                            text = "Make widgets with any chatbot — no MCP needed",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                GuideStepCard(
+                    stepNumber = "1",
+                    title = "Copy the widget prompt",
+                    body = "Paste this prompt into ChatGPT, Claude, Gemini, or any AI chatbot, then describe the widget you want (e.g. \"Make a Pomodoro timer\" or \"Make a daily habit tracker\").",
+                    action = {
+                        Button(
+                            onClick = { copyChatbotPrompt() },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(999.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.ContentCopy,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Copy chatbot prompt")
+                        }
+                    }
+                )
+
+                GuideStepCard(
+                    stepNumber = "2",
+                    title = "Paste the reply into 1a-widgets",
+                    body = "Copy the JavaScript code block your chatbot outputs, tap + New widget, hit Paste, check the live preview, and tap Save widget. You can also use Android's Share sheet to send code straight here.",
+                    action = {
+                        FilledTonalButton(
+                            onClick = {
+                                showQuickGuideSheet = false
+                                editorError = null
+                                editingWidgetId = null
+                                editingJson = ""
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(999.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.ContentPaste,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Open paste editor")
+                        }
+                    }
+                )
+
+                GuideStepCard(
+                    stepNumber = "3",
+                    title = "Place it on your home screen",
+                    body = "Tap the Add to home screen icon on any widget card, or long-press your home screen → Widgets → 1a-widgets. Resize between 2×2, 4×2, and 4×4 anytime."
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+        }
+    }
 }
 
 @Composable
 private fun WidgetGalleryCard(
     item: WidgetRepoItem,
     previewVersion: Int,
+    onAddToHomeScreen: () -> Unit,
     onRefresh: () -> Unit,
     onEdit: () -> Unit,
     onRequestDelete: () -> Unit
@@ -1024,55 +1165,77 @@ private fun WidgetGalleryCard(
                     )
                 }
 
-                Box {
-                    IconButton(onClick = { menuExpanded = true }) {
-                        Icon(
-                            imageVector = Icons.Rounded.MoreVert,
-                            contentDescription = "Widget options",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (item.blueprint != null) {
+                        IconButton(onClick = onAddToHomeScreen) {
+                            Icon(
+                                imageVector = Icons.Rounded.AddToHomeScreen,
+                                contentDescription = "Add to home screen",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
 
-                    DropdownMenu(
-                        expanded = menuExpanded,
-                        onDismissRequest = { menuExpanded = false },
-                        shape = RoundedCornerShape(18.dp)
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("Refresh") },
-                            leadingIcon = { Icon(Icons.Rounded.Refresh, contentDescription = null) },
-                            onClick = {
-                                menuExpanded = false
-                                onRefresh()
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Edit code") },
-                            leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
-                            onClick = {
-                                menuExpanded = false
-                                onEdit()
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = "Delete",
-                                    color = MaterialTheme.colorScheme.error
+                    Box {
+                        IconButton(onClick = { menuExpanded = true }) {
+                            Icon(
+                                imageVector = Icons.Rounded.MoreVert,
+                                contentDescription = "Widget options",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        DropdownMenu(
+                            expanded = menuExpanded,
+                            onDismissRequest = { menuExpanded = false },
+                            shape = RoundedCornerShape(18.dp)
+                        ) {
+                            if (item.blueprint != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Add to home screen") },
+                                    leadingIcon = { Icon(Icons.Rounded.AddToHomeScreen, contentDescription = null) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onAddToHomeScreen()
+                                    }
                                 )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Rounded.DeleteOutline,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.error
-                                )
-                            },
-                            onClick = {
-                                menuExpanded = false
-                                onRequestDelete()
                             }
-                        )
+                            DropdownMenuItem(
+                                text = { Text("Refresh") },
+                                leadingIcon = { Icon(Icons.Rounded.Refresh, contentDescription = null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onRefresh()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Edit code") },
+                                leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onEdit()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "Delete",
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Rounded.DeleteOutline,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.error
+                                    )
+                                },
+                                onClick = {
+                                    menuExpanded = false
+                                    onRequestDelete()
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -1089,7 +1252,144 @@ private fun WidgetGalleryCard(
 }
 
 @Composable
-private fun EmptyRepoState(onAddClick: () -> Unit) {
+private fun QuickStartBanner(
+    onCopyPrompt: () -> Unit,
+    onOpenGuide: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                    Text(
+                        text = "Make widgets with any chatbot",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                }
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Dismiss tip",
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                }
+            }
+            Text(
+                text = "No MCP setup needed — copy our prompt into ChatGPT, Claude, or Gemini, then paste the code back here.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Button(
+                    onClick = onCopyPrompt,
+                    shape = RoundedCornerShape(999.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    Icon(
+                        Icons.Rounded.ContentCopy,
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Copy prompt", style = MaterialTheme.typography.labelLarge)
+                }
+                TextButton(
+                    onClick = onOpenGuide,
+                    shape = RoundedCornerShape(999.dp)
+                ) {
+                    Text(
+                        text = "Quick guide",
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GuideStepCard(
+    stepNumber: String,
+    title: String,
+    body: String,
+    action: (@Composable () -> Unit)? = null
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.primary
+                ) {
+                    Text(
+                        text = stepNumber,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                }
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            Text(
+                text = body,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (action != null) {
+                action()
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyRepoState(
+    onAddClick: () -> Unit,
+    onGuideClick: () -> Unit
+) {
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -1120,18 +1420,28 @@ private fun EmptyRepoState(onAddClick: () -> Unit) {
                 style = MaterialTheme.typography.headlineSmall
             )
             Text(
-                text = "Push a widget via MCP, share from Gemini, or add one manually.",
+                text = "Copy the prompt into ChatGPT, Claude, or Gemini, then paste the code here.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.height(4.dp))
-            Button(
-                onClick = onAddClick,
-                shape = RoundedCornerShape(999.dp)
-            ) {
-                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Add widget")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = onGuideClick,
+                    shape = RoundedCornerShape(999.dp)
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.HelpOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Quick guide")
+                }
+                Button(
+                    onClick = onAddClick,
+                    shape = RoundedCornerShape(999.dp)
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Add widget")
+                }
             }
         }
     }

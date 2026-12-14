@@ -260,6 +260,9 @@ sealed class UiNode {
         val height: Int = 40,
         val cornerRadius: Int = 12,
         val contentScale: String = "fit",
+        val padding: Int? = null,
+        val backgroundColor: String? = null,
+        val weight: Float? = null,
         val onTap: TapAction? = null
     ) : UiNode()
 }
