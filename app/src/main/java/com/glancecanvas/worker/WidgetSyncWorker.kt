@@ -58,7 +58,7 @@ class WidgetSyncWorker(
                 when (val parsed = BlueprintParser.parse(rawJson)) {
                     is BlueprintParseResult.Success -> parsed.blueprint
                     is BlueprintParseResult.Error -> {
-                        DynamicCanvasWidget().updateAll(context)
+                        DynamicCanvasWidget.refreshAllInstances(context)
                         return
                     }
                 }
@@ -76,7 +76,7 @@ class WidgetSyncWorker(
             } else if (blueprint.root != null) {
                 ImageCache.prefetchAll(context, blueprint.root, resolved)
             }
-            DynamicCanvasWidget().updateAll(context)
+            DynamicCanvasWidget.refreshAllInstances(context)
         }
 
         suspend fun syncAllWidgetsNow(context: Context) {
@@ -100,7 +100,7 @@ class WidgetSyncWorker(
                     }
                 }
             }
-            DynamicCanvasWidget().updateAll(context)
+            DynamicCanvasWidget.refreshAllInstances(context)
         }
 
         fun schedulePeriodicSync(context: Context, widgetId: String, intervalMinutes: Int) {

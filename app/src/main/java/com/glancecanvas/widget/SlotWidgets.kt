@@ -2,6 +2,9 @@ package com.glancecanvas.widget
 
 import android.appwidget.AppWidgetManager
 import android.content.Context
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.glance.GlanceId
 import androidx.glance.GlanceTheme
 import androidx.glance.appwidget.GlanceAppWidget
@@ -9,6 +12,10 @@ import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.provideContent
+import androidx.glance.appwidget.state.getAppWidgetState
+import androidx.glance.appwidget.state.updateAppWidgetState
+import androidx.glance.appwidget.updateAll
+import androidx.glance.state.PreferencesGlanceStateDefinition
 import com.glancecanvas.data.BlueprintStore
 import com.glancecanvas.engine.BindingResolver
 import com.glancecanvas.engine.GlanceInterpreter
@@ -21,6 +28,7 @@ import com.glancecanvas.schema.BlueprintParser
 import com.glancecanvas.schema.DataSource
 import com.glancecanvas.schema.DefaultBlueprints
 import com.glancecanvas.schema.UiNode
+import com.glancecanvas.schema.WidgetBlueprint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -28,6 +36,7 @@ import kotlinx.coroutines.launch
 class DynamicCanvasWidget : GlanceAppWidget() {
 
     override val sizeMode: SizeMode = SizeMode.Exact
+    override val stateDefinition = PreferencesGlanceStateDefinition
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         BlueprintStore.ensureSeeded(context)
@@ -38,12 +47,18 @@ class DynamicCanvasWidget : GlanceAppWidget() {
 
         val (actualWidthDp, actualHeightDp) = readWidgetSizeDp(context, appWidgetId)
 
+        val glancePrefs: Preferences? = runCatching {
+            getAppWidgetState(context, PreferencesGlanceStateDefinition, id)
+        }.getOrNull()
+
         val allWidgets = BlueprintStore.getAllWidgets(context)
-        val boundId = if (appWidgetId != -1) {
+        val glanceBoundId = glancePrefs?.get(KEY_WIDGET_ID)?.takeIf { it.isNotBlank() }
+        val storeBoundId = if (appWidgetId != -1) {
             BlueprintStore.getWidgetIdForInstance(context, appWidgetId)
         } else {
             null
         }
+        val boundId = glanceBoundId ?: storeBoundId
 
         val resolvedWidgetId = when {
             boundId != null && allWidgets.containsKey(boundId) -> boundId
@@ -94,7 +109,10 @@ class DynamicCanvasWidget : GlanceAppWidget() {
                     data = cachedData
                 )
             ) {
-                is JsRenderResult.Success -> jsTree = res.root
+                is JsRenderResult.Success -> {
+                    ImageCache.prefetchAll(context, res.root, resolvedData)
+                    jsTree = res.root
+                }
                 is JsRenderResult.Error -> jsError = res.message
             }
         }
@@ -173,6 +191,55 @@ class DynamicCanvasWidget : GlanceAppWidget() {
             val h = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 160)
             w.coerceAtLeast(110) to h.coerceAtLeast(80)
         }.getOrDefault(160 to 160)
+    }
+
+    companion object {
+        val KEY_WIDGET_ID = stringPreferencesKey("bound_widget_id")
+        val KEY_REVISION = longPreferencesKey("render_revision")
+
+        /**
+         * Persists the selected widget ID in BOTH Glance's per-instance state and [BlueprintStore],
+         * then directly updates that specific [GlanceId] so newly placed widgets always render
+         * the exact widget the user picked.
+         */
+        suspend fun bindAndUpdate(context: Context, appWidgetId: Int, widgetId: String) {
+            val slug = WidgetBlueprint.slugify(widgetId)
+            BlueprintStore.bindInstanceToWidget(context, appWidgetId, slug)
+
+            val manager = GlanceAppWidgetManager(context)
+            val glanceId = runCatching { manager.getGlanceIdBy(appWidgetId) }.getOrNull()
+            if (glanceId != null) {
+                updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
+                    prefs.toMutablePreferences().apply {
+                        this[KEY_WIDGET_ID] = slug
+                        this[KEY_REVISION] = System.currentTimeMillis()
+                    }
+                }
+                DynamicCanvasWidget().update(context, glanceId)
+            } else {
+                DynamicCanvasWidget().updateAll(context)
+            }
+        }
+
+        /**
+         * Forces all active home-screen widget instances to re-run [provideGlance] with fresh state.
+         */
+        suspend fun refreshAllInstances(context: Context) {
+            val manager = GlanceAppWidgetManager(context)
+            val ids = runCatching { manager.getGlanceIds(DynamicCanvasWidget::class.java) }
+                .getOrDefault(emptyList())
+            val now = System.currentTimeMillis()
+            for (gid in ids) {
+                runCatching {
+                    updateAppWidgetState(context, PreferencesGlanceStateDefinition, gid) { prefs ->
+                        prefs.toMutablePreferences().apply {
+                            this[KEY_REVISION] = now
+                        }
+                    }
+                    DynamicCanvasWidget().update(context, gid)
+                }
+            }
+        }
     }
 }
 
