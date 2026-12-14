@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Stylized Material 3 Expressive rounded widget cards -->
+    <path
+        android:fillColor="#A5D8FF"
+        android:pathData="M30,30 h22 a8,8 0 0 1 8,8 v14 a8,8 0 0 1 -8,8 h-22 a8,8 0 0 1 -8,-8 v-14 a8,8 0 0 1 8,-8 z" />
+    <path
+        android:fillColor="#FFD8E4"
+        android:pathData="M68,30 h10 a8,8 0 0 1 8,8 v14 a8,8 0 0 1 -8,8 h-10 a8,8 0 0 1 -8,-8 v-14 a8,8 0 0 1 8,-8 z" />
+    <path
+        android:fillColor="#D0BCFF"
+        android:pathData="M30,64 h48 a7,7 0 0 1 7,7 v2 a7,7 0 0 1 -7,7 h-48 a7,7 0 0 1 -7,-7 v-2 a7,7 0 0 1 7,-7 z" />
+</vector>

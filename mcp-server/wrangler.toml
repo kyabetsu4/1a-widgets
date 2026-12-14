@@ -1,0 +1,7 @@
+name = "glancecanvas-mcp"
+main = "src/index.ts"
+compatibility_date = "2025-02-01"
+
+[vars]
+# Replace with your Firebase Realtime Database URL:
+FIREBASE_DB_URL = "https://<your-project>-default-rtdb.firebaseio.com"
