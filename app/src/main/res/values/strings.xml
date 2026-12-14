@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">GlanceCanvas</string>
-    <string name="widget_label">GlanceCanvas Widget</string>
-    <string name="widget_desc">Pick any dynamic Material You widget from your GlanceCanvas repo</string>
+    <string name="app_name">1a-widgets</string>
+    <string name="widget_label">1a-widgets</string>
+    <string name="widget_desc">Pick any interactive Material You widget from your 1a-widgets repo</string>
 </resources>

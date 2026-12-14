@@ -20,5 +20,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "GlanceCanvas"
+rootProject.name = "1a-widgets"
 include(":app")

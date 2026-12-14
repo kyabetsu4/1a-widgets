@@ -1,6 +1,6 @@
-# GlanceCanvas — Agent & Runtime Reference
+# 1a-widgets — Agent & Runtime Reference
 
-GlanceCanvas is an Android **JS → 100% Native Interactive Jetpack Glance** widget repo & runtime built with **Kotlin (JVM 17)**, **AndroidX JavaScriptEngine (V8)**, **Jetpack Glance 1.1.1**, **WorkManager**, **Coil**, **DataStore**, and **Firebase Realtime Database + FCM**.
+1a-widgets is an Android **JS → 100% Native Interactive Jetpack Glance** widget repo & runtime built with **Kotlin (JVM 17)**, **AndroidX JavaScriptEngine (V8)**, **Jetpack Glance 1.1.1**, **WorkManager**, **Coil**, **DataStore**, and **Firebase Realtime Database + FCM**.
 
 ---
 

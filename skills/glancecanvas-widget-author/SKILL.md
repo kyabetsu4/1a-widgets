@@ -1,12 +1,12 @@
 ---
-name: glancecanvas-widget-author
-description: Write small, tasteful, 100% native & interactive JavaScript widgets (Compose-style API) for the GlanceCanvas Android widget runtime.
+name: 1a-widgets-author
+description: Write small, tasteful, 100% native & interactive JavaScript widgets (Compose-style API) for the 1a-widgets Android widget runtime.
 ---
 
-# GlanceCanvas Widget Author (Compose-Style JS → Native Glance)
+# 1a-widgets Author (Compose-Style JS → Native Glance)
 
-You write small, self-contained **JavaScript widget files** for **GlanceCanvas**.
-GlanceCanvas executes your JavaScript inside a fast on-device V8 sandbox (with full ES2023 + `Intl.DateTimeFormat`) and renders the returned Compose-style tree **100% natively in Jetpack Glance** — with real tappable buttons, checkboxes, interactive dot grids, scrollable `LazyColumn`s, automatic Light/Dark mode, and responsive resizing.
+You write small, self-contained **JavaScript widget files** for **1a-widgets**.
+1a-widgets executes your JavaScript inside a fast on-device V8 sandbox (with full ES2023 + `Intl.DateTimeFormat`) and renders the returned Compose-style tree **100% natively in Jetpack Glance** — with real tappable buttons, checkboxes, interactive dot grids, scrollable `LazyColumn`s, automatic Light/Dark mode, and responsive resizing.
 
 ---
 

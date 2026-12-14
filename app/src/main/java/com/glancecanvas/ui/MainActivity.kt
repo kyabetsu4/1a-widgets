@@ -159,7 +159,7 @@ class MainActivity : ComponentActivity() {
         }
 
         if (incomingPayload.isNullOrBlank()) {
-            Toast.makeText(this, "GlanceCanvas: Empty widget payload", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "1a-widgets: Empty widget payload", Toast.LENGTH_LONG).show()
             finish()
             return true
         }
@@ -359,7 +359,7 @@ private fun WidgetRepoScreen() {
                 title = {
                     Column {
                         Text(
-                            text = "GlanceCanvas",
+                            text = "1a-widgets",
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -895,7 +895,7 @@ private fun WidgetRepoScreen() {
                                     onClick = {
                                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                         clipboard.setPrimaryClip(
-                                            ClipData.newPlainText("GlanceCanvas FCM Token", fcmToken)
+                                            ClipData.newPlainText("1a-widgets FCM Token", fcmToken)
                                         )
                                         showMessage("Copied FCM token")
                                     }
@@ -933,7 +933,7 @@ private fun WidgetRepoScreen() {
                         onClick = {
                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                             clipboard.setPrimaryClip(
-                                ClipData.newPlainText("GlanceCanvas Prompt", GeminiSystemPrompt.TEXT)
+                                ClipData.newPlainText("1a-widgets Prompt", GeminiSystemPrompt.TEXT)
                             )
                             showSettingsSheet = false
                             showMessage("Copied widget prompt")
