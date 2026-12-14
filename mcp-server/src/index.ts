@@ -12,9 +12,15 @@ interface JsonRpcRequest {
 }
 
 const SERVER_INFO = {
-  name: "glancecanvas-mcp",
-  version: "1.0.0",
+  name: "1a-widgets-mcp",
+  version: "1.1.0",
 };
+
+const SERVER_INSTRUCTIONS = [
+  "You are connected to the user's 1a-widgets Android widget repo.",
+  "ALWAYS call `list_widgets` first before creating, editing, fixing, or updating a widget so you know the exact existing widget `id` slugs on the user's phone.",
+  "When updating or modifying an existing widget, call `get_widget` to read its current script if needed, and ALWAYS pass its exact existing `id` to `push_widget` so it updates in place instead of creating a duplicate.",
+].join(" ");
 
 const CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
@@ -27,7 +33,7 @@ const TOOLS = [
   {
     name: "push_widget",
     description:
-      "Create or update a Compose-style JavaScript widget in the user's GlanceCanvas Android widget repo (syncs live to their phone via Firebase Realtime Database).",
+      "Create or update a Compose-style JavaScript widget in the user's 1a-widgets Android widget repo (syncs live to their phone via Firebase Realtime Database). IMPORTANT: Always call `list_widgets` first when updating/fixing a widget and pass its exact existing `id` so it overwrites the existing widget instead of creating a duplicate.",
     inputSchema: {
       type: "object",
       properties: {
@@ -38,7 +44,7 @@ const TOOLS = [
         id: {
           type: "string",
           description:
-            "Optional URL-safe slug (e.g. 'payday', 'water-tracker'). Auto-generated from name if omitted.",
+            "URL-safe slug (e.g. 'payday', 'water-tracker'). REQUIRED when updating an existing widget—pass the exact `id` returned by `list_widgets`. If omitted, matches an existing widget with the same name or creates a new slug from `name`.",
         },
         script: {
           type: "string",
@@ -259,7 +265,46 @@ async function handleToolCall(
         );
       }
 
-      const id = slugify(String(args.id || widgetName));
+      // Inspect existing widgets so we can update in place when matching by id or name
+      let existingWidgets: Record<string, Record<string, unknown>> = {};
+      try {
+        const listRes = await fetch(firebaseUrl(env, "glancecanvas/widgets"));
+        if (listRes.ok) {
+          const parsed = (await listRes.json()) as Record<string, Record<string, unknown>> | null;
+          if (parsed && typeof parsed === "object") existingWidgets = parsed;
+        }
+      } catch {
+        // Proceed even if pre-check fails
+      }
+
+      const rawExplicitId = typeof args.id === "string" ? args.id.trim() : "";
+      const nameSlug = slugify(widgetName);
+      let id: string;
+      let matchedExisting = false;
+
+      if (rawExplicitId) {
+        id = slugify(rawExplicitId);
+        matchedExisting = Boolean(existingWidgets[id]);
+      } else if (existingWidgets[nameSlug]) {
+        id = nameSlug;
+        matchedExisting = true;
+      } else {
+        const lowerName = widgetName.toLowerCase();
+        const foundByName = Object.entries(existingWidgets).find(([, w]) => {
+          const existingName = typeof w?.name === "string" ? w.name.trim() : "";
+          return (
+            existingName.toLowerCase() === lowerName ||
+            (existingName.length > 0 && slugify(existingName) === nameSlug)
+          );
+        });
+        if (foundByName) {
+          id = foundByName[0];
+          matchedExisting = true;
+        } else {
+          id = nameSlug;
+        }
+      }
+
       const refreshMinutes =
         typeof args.refreshMinutes === "number" && Number.isFinite(args.refreshMinutes)
           ? Math.max(0, Math.round(args.refreshMinutes))
@@ -284,8 +329,15 @@ async function handleToolCall(
         return toolResult(`Failed to push to Firebase (${res.status}): ${await res.text()}`, true);
       }
 
+      const allIds = Array.from(new Set([...Object.keys(existingWidgets), id])).sort();
+      const verb = matchedExisting ? "Updated existing" : "Created new";
+      const hint =
+        !matchedExisting && Object.keys(existingWidgets).length > 0
+          ? ` If you meant to update an existing widget instead, call push_widget with its exact id and delete_widget("${id}").`
+          : "";
+
       return toolResult(
-        `Pushed widget "${widgetName}" (id: "${id}") to GlanceCanvas Firebase repo. Open GlanceCanvas or tap Sync on your phone to see it live.`
+        `${verb} widget "${widgetName}" (id: "${id}"). Repo widgets: [${allIds.join(", ")}].${hint}`
       );
     }
 
@@ -329,6 +381,7 @@ async function handleJsonRpcMessage(
           protocolVersion: requestedVersion,
           capabilities: { tools: { listChanged: false } },
           serverInfo: SERVER_INFO,
+          instructions: SERVER_INSTRUCTIONS,
         },
       },
     };
