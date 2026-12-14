@@ -62,10 +62,10 @@ import com.glancecanvas.schema.UiNode
 import com.glancecanvas.schema.WidgetBlueprint
 import kotlinx.coroutines.launch
 
-private enum class PreviewSizePreset(val label: String, val w: Int, val h: Int) {
-    SMALL("2×2", 160, 160),
-    WIDE("4×2", 320, 160),
-    LARGE("4×4", 320, 300)
+enum class PreviewSizePreset(val label: String, val bucket: String, val w: Int, val h: Int) {
+    SMALL("2×2", "small", 160, 160),
+    WIDE("4×2", "wide", 320, 160),
+    LARGE("4×4", "large", 320, 300)
 }
 
 /**
@@ -80,6 +80,7 @@ fun WidgetPreviewBox(
     refreshKey: Int = 0,
     useCacheId: String? = blueprint.id,
     interactive: Boolean = true,
+    onSizePresetChanged: ((PreviewSizePreset) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -92,6 +93,10 @@ fun WidgetPreviewBox(
             else -> PreviewSizePreset.SMALL
         }
         mutableStateOf(initial)
+    }
+
+    LaunchedEffect(preset, onSizePresetChanged) {
+        onSizePresetChanged?.invoke(preset)
     }
 
     val effectiveW = if (blueprint.isJsWidget) preset.w else blueprint.widthDp

@@ -6,6 +6,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.os.Bundle
+import android.widget.RemoteViews
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.datastore.preferences.core.Preferences
@@ -23,6 +25,7 @@ import androidx.glance.appwidget.state.getAppWidgetState
 import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.appwidget.updateAll
 import androidx.glance.state.PreferencesGlanceStateDefinition
+import com.glancecanvas.R
 import com.glancecanvas.data.BlueprintStore
 import com.glancecanvas.engine.BindingResolver
 import com.glancecanvas.engine.GlanceInterpreter
@@ -225,27 +228,54 @@ class DynamicCanvasWidget : GlanceAppWidget() {
         const val EXTRA_WIDGET_ID = "extra_widget_id"
 
         /**
-         * Requests the Android launcher to pin a new home-screen widget pre-bound to [widgetId].
-         * Returns `true` if the launcher accepted the pin request dialog, `false` if unsupported.
+         * Requests the Android launcher to pin a new home-screen widget pre-bound to [widgetId]
+         * at the requested [sizeBucket] ("small" 2×2, "wide" 4×2, or "large" 4×4), with a clean
+         * native preview [RemoteViews] so the system pin dialog never fails to inflate.
          */
-        fun requestPinToHomeScreen(context: Context, widgetId: String): Boolean {
+        fun requestPinToHomeScreen(
+            context: Context,
+            widgetId: String,
+            widgetName: String = widgetId,
+            sizeBucket: String = "wide"
+        ): Boolean {
             val appWidgetManager = AppWidgetManager.getInstance(context)
             if (!appWidgetManager.isRequestPinAppWidgetSupported) return false
 
             val slug = WidgetBlueprint.slugify(widgetId)
-            val provider = ComponentName(context, GlanceCanvasWidgetReceiver::class.java)
-            val callbackIntent = Intent(context, GlanceCanvasWidgetReceiver::class.java).apply {
+            val receiverClass = when (sizeBucket.lowercase()) {
+                "small" -> GlanceCanvasWidgetSmallReceiver::class.java
+                "large" -> GlanceCanvasWidgetLargeReceiver::class.java
+                else -> GlanceCanvasWidgetReceiver::class.java
+            }
+            val sizeLabel = when (sizeBucket.lowercase()) {
+                "small" -> "2×2"
+                "large" -> "4×4"
+                else -> "4×2"
+            }
+
+            val provider = ComponentName(context, receiverClass)
+            val callbackIntent = Intent(context, receiverClass).apply {
                 action = ACTION_WIDGET_PINNED
                 putExtra(EXTRA_WIDGET_ID, slug)
             }
             val successCallback = PendingIntent.getBroadcast(
                 context,
-                slug.hashCode(),
+                (slug + "_" + sizeBucket).hashCode(),
                 callbackIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
             )
+
+            val previewViews = RemoteViews(context.packageName, R.layout.widget_pin_preview).apply {
+                setTextViewText(R.id.pin_preview_badge, "1a-widgets • $sizeLabel")
+                setTextViewText(R.id.pin_preview_title, widgetName)
+                setTextViewText(R.id.pin_preview_subtitle, "Tap Add to place on home screen")
+            }
+            val extras = Bundle().apply {
+                putParcelable(AppWidgetManager.EXTRA_APPWIDGET_PREVIEW, previewViews)
+            }
+
             return runCatching {
-                appWidgetManager.requestPinAppWidget(provider, null, successCallback)
+                appWidgetManager.requestPinAppWidget(provider, extras, successCallback)
             }.getOrDefault(false)
         }
 
@@ -295,7 +325,7 @@ class DynamicCanvasWidget : GlanceAppWidget() {
     }
 }
 
-class GlanceCanvasWidgetReceiver : GlanceAppWidgetReceiver() {
+open class GlanceCanvasWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = DynamicCanvasWidget()
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -327,3 +357,6 @@ class GlanceCanvasWidgetReceiver : GlanceAppWidgetReceiver() {
         }
     }
 }
+
+class GlanceCanvasWidgetSmallReceiver : GlanceCanvasWidgetReceiver()
+class GlanceCanvasWidgetLargeReceiver : GlanceCanvasWidgetReceiver()

@@ -31,9 +31,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.AddToHomeScreen
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AddToHomeScreen
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
@@ -263,8 +263,13 @@ private fun WidgetRepoScreen() {
         showMessage("Copied! Paste into ChatGPT, Claude, or Gemini")
     }
 
-    fun pinWidgetToHomeScreen(widgetId: String, displayName: String) {
-        val requested = DynamicCanvasWidget.requestPinToHomeScreen(context, widgetId)
+    fun pinWidgetToHomeScreen(widgetId: String, displayName: String, sizeBucket: String) {
+        val requested = DynamicCanvasWidget.requestPinToHomeScreen(
+            context = context,
+            widgetId = widgetId,
+            widgetName = displayName,
+            sizeBucket = sizeBucket
+        )
         if (!requested) {
             showMessage("Long-press home screen → Widgets → 1a-widgets to add \"$displayName\"")
         }
@@ -529,7 +534,9 @@ private fun WidgetRepoScreen() {
                     WidgetGalleryCard(
                         item = item,
                         previewVersion = previewVersion,
-                        onAddToHomeScreen = { pinWidgetToHomeScreen(item.id, item.name) },
+                        onAddToHomeScreen = { sizeBucket ->
+                            pinWidgetToHomeScreen(item.id, item.name, sizeBucket)
+                        },
                         onRefresh = {
                             scope.launch {
                                 WidgetSyncWorker.syncWidgetNow(context, item.id)
@@ -1114,12 +1121,13 @@ private fun WidgetRepoScreen() {
 private fun WidgetGalleryCard(
     item: WidgetRepoItem,
     previewVersion: Int,
-    onAddToHomeScreen: () -> Unit,
+    onAddToHomeScreen: (String) -> Unit,
     onRefresh: () -> Unit,
     onEdit: () -> Unit,
     onRequestDelete: () -> Unit
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    var selectedPreset by remember(item.id) { mutableStateOf(PreviewSizePreset.SMALL) }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -1167,9 +1175,9 @@ private fun WidgetGalleryCard(
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (item.blueprint != null) {
-                        IconButton(onClick = onAddToHomeScreen) {
+                        IconButton(onClick = { onAddToHomeScreen(selectedPreset.bucket) }) {
                             Icon(
-                                imageVector = Icons.Rounded.AddToHomeScreen,
+                                imageVector = Icons.AutoMirrored.Rounded.AddToHomeScreen,
                                 contentDescription = "Add to home screen",
                                 tint = MaterialTheme.colorScheme.primary
                             )
@@ -1192,11 +1200,11 @@ private fun WidgetGalleryCard(
                         ) {
                             if (item.blueprint != null) {
                                 DropdownMenuItem(
-                                    text = { Text("Add to home screen") },
-                                    leadingIcon = { Icon(Icons.Rounded.AddToHomeScreen, contentDescription = null) },
+                                    text = { Text("Add to home screen (${selectedPreset.label})") },
+                                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.AddToHomeScreen, contentDescription = null) },
                                     onClick = {
                                         menuExpanded = false
-                                        onAddToHomeScreen()
+                                        onAddToHomeScreen(selectedPreset.bucket)
                                     }
                                 )
                             }
@@ -1244,7 +1252,8 @@ private fun WidgetGalleryCard(
                 WidgetPreviewBox(
                     blueprint = item.blueprint,
                     refreshKey = previewVersion,
-                    useCacheId = item.id
+                    useCacheId = item.id,
+                    onSizePresetChanged = { selectedPreset = it }
                 )
             }
         }
