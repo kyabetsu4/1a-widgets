@@ -2,6 +2,10 @@ package com.glancecanvas.widget
 
 import android.appwidget.AppWidgetManager
 import android.content.Context
+import android.content.res.Configuration
+import android.os.Build
+import android.os.Bundle
+import android.util.SizeF
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -187,8 +191,32 @@ class DynamicCanvasWidget : GlanceAppWidget() {
         if (appWidgetId == -1) return 160 to 160
         return runCatching {
             val opts = AppWidgetManager.getInstance(context).getAppWidgetOptions(appWidgetId)
-            val w = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 160)
-            val h = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 160)
+            val isLandscape = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                @Suppress("DEPRECATION")
+                val sizes = opts.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)
+                if (!sizes.isNullOrEmpty()) {
+                    val chosen = if (isLandscape) {
+                        sizes.maxByOrNull { it.width } ?: sizes.first()
+                    } else {
+                        sizes.maxByOrNull { it.height } ?: sizes.first()
+                    }
+                    return chosen.width.toInt().coerceAtLeast(110) to chosen.height.toInt().coerceAtLeast(80)
+                }
+            }
+
+            // Portrait uses (MIN_WIDTH, MAX_HEIGHT); landscape uses (MAX_WIDTH, MIN_HEIGHT).
+            val w = if (isLandscape) {
+                opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 160)
+            } else {
+                opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 160)
+            }
+            val h = if (isLandscape) {
+                opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 160)
+            } else {
+                opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 160)
+            }
             w.coerceAtLeast(110) to h.coerceAtLeast(80)
         }.getOrDefault(160 to 160)
     }
@@ -245,6 +273,32 @@ class DynamicCanvasWidget : GlanceAppWidget() {
 
 class GlanceCanvasWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = DynamicCanvasWidget()
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle
+    ) {
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        val pendingResult = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val manager = GlanceAppWidgetManager(context)
+                val glanceId = runCatching { manager.getGlanceIdBy(appWidgetId) }.getOrNull()
+                if (glanceId != null) {
+                    updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
+                        prefs.toMutablePreferences().apply {
+                            this[DynamicCanvasWidget.KEY_REVISION] = System.currentTimeMillis()
+                        }
+                    }
+                    DynamicCanvasWidget().update(context, glanceId)
+                }
+            } finally {
+                pendingResult.finish()
+            }
+        }
+    }
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
         super.onDeleted(context, appWidgetIds)

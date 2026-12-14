@@ -205,8 +205,8 @@ object JsWidgetEngine {
     }
 
     internal fun classifySize(widthDp: Int, heightDp: Int): String = when {
-        widthDp >= 240 && heightDp >= 220 -> "large"
-        widthDp >= 240 -> "wide"
+        widthDp >= 210 && heightDp >= 210 -> "large"
+        widthDp >= 210 -> "wide"
         else -> "small"
     }
 
