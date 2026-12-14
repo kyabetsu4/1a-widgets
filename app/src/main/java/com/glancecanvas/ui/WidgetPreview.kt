@@ -63,6 +63,8 @@ import com.glancecanvas.schema.WidgetBlueprint
 import kotlinx.coroutines.launch
 
 enum class PreviewSizePreset(val label: String, val bucket: String, val w: Int, val h: Int) {
+    COMPACT("1×1", "compact", 72, 72),
+    STRIP("4×1", "strip", 320, 68),
     SMALL("2×2", "small", 160, 160),
     WIDE("4×2", "wide", 320, 160),
     LARGE("4×4", "large", 320, 300)
@@ -101,7 +103,7 @@ fun WidgetPreviewBox(
 
     val effectiveW = if (blueprint.isJsWidget) preset.w else blueprint.widthDp
     val effectiveH = if (blueprint.isJsWidget) preset.h else blueprint.heightDp
-    val aspect = (effectiveW.toFloat() / effectiveH.coerceAtLeast(1).toFloat()).coerceIn(0.65f, 3.2f)
+    val aspect = (effectiveW.toFloat() / effectiveH.coerceAtLeast(1).toFloat()).coerceIn(0.65f, 4.8f)
     val clipShape = RoundedCornerShape(blueprint.cornerRadius.coerceIn(0, 32).dp)
 
     val persistedState by remember(useCacheId) {
@@ -282,10 +284,10 @@ fun WidgetPreviewBox(
                 .padding(10.dp),
             contentAlignment = Alignment.Center
         ) {
-            val stageMod = if (effectiveW <= 180) {
-                Modifier.width(188.dp).aspectRatio(aspect)
-            } else {
-                Modifier.fillMaxWidth().aspectRatio(aspect)
+            val stageMod = when {
+                effectiveW <= 100 -> Modifier.width(104.dp).aspectRatio(aspect)
+                effectiveW <= 180 -> Modifier.width(188.dp).aspectRatio(aspect)
+                else -> Modifier.fillMaxWidth().aspectRatio(aspect)
             }
 
             Box(

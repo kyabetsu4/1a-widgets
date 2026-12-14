@@ -50,6 +50,10 @@ class BlueprintEngineTest {
 
     @Test
     fun jsSizeClassifier_mapsDimensionsAccurately() {
+        assertEquals("compact", JsWidgetEngine.classifySize(72, 72))
+        assertEquals("compact", JsWidgetEngine.classifySize(160, 64))
+        assertEquals("compact", JsWidgetEngine.classifySize(72, 160))
+        assertEquals("strip", JsWidgetEngine.classifySize(320, 68))
         assertEquals("small", JsWidgetEngine.classifySize(160, 160))
         assertEquals("wide", JsWidgetEngine.classifySize(320, 160))
         assertEquals("large", JsWidgetEngine.classifySize(320, 300))

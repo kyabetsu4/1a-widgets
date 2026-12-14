@@ -195,9 +195,11 @@ object JsWidgetEngine {
                   }
                   const mergedState = Object.assign({}, initState, baseCtx.state);
                   const presets = [
-                    { key: "small", width: 160, height: 160, size: "small" },
-                    { key: "wide",  width: 320, height: 160, size: "wide" },
-                    { key: "large", width: 320, height: 300, size: "large" }
+                    { key: "compact", width: 72,  height: 72,  size: "compact" },
+                    { key: "strip",   width: 320, height: 68,  size: "strip" },
+                    { key: "small",   width: 160, height: 160, size: "small" },
+                    { key: "wide",    width: 320, height: 160, size: "wide" },
+                    { key: "large",   width: 320, height: 300, size: "large" }
                   ];
                   const trees = {};
                   for (const p of presets) {
@@ -328,6 +330,8 @@ object JsWidgetEngine {
     }
 
     internal fun classifySize(widthDp: Int, heightDp: Int): String = when {
+        heightDp < 100 && widthDp >= 210 -> "strip"
+        widthDp < 110 || heightDp < 100 -> "compact"
         widthDp >= 210 && heightDp >= 210 -> "large"
         widthDp >= 210 -> "wide"
         else -> "small"

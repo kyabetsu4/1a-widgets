@@ -89,6 +89,27 @@ object DefaultBlueprints {
                   empty: K.track
                 });
 
+                if (ctx.size === "compact") {
+                  return Surface({ color: K.ground, cornerRadius: 20 },
+                    Column(M.fillMaxSize().padding(10), { horizontalAlignment: Alignment.CenterHorizontally, verticalArrangement: Arrangement.Center },
+                      Text("Payday", { fontSize: 10, color: K.soft, maxLines: 1 }),
+                      Text(left === 0 ? "Now" : left + "d", { fontSize: 22, fontWeight: Bold, color: K.accent, maxLines: 1 })
+                    )
+                  );
+                }
+
+                if (ctx.size === "strip") {
+                  return Surface({ color: K.ground, cornerRadius: 22 },
+                    Row(M.fillMaxSize().padding({ horizontal: 16, vertical: 10 }), { verticalAlignment: Alignment.CenterVertically, horizontalArrangement: Arrangement.spacedBy(12) },
+                      Column(M.weight(1),
+                        Text(left === 0 ? "Payday" : "Payday in", { fontSize: 11, color: K.soft, maxLines: 1 }),
+                        Text(value + " • " + date, { fontSize: 18, fontWeight: Bold, color: K.ink, maxLines: 1 })
+                      ),
+                      Badge(left === 0 ? "Today" : left + "d", { backgroundColor: K.box, textColor: K.accent })
+                    )
+                  );
+                }
+
                 if (ctx.size === "small") {
                   return Surface({ color: K.ground },
                     Column(M.fillMaxSize().padding(16),
@@ -153,6 +174,26 @@ object DefaultBlueprints {
               },
               render(ctx) {
                 const cups = parseInt(ctx.state.cups || "0", 10);
+                if (ctx.size === "compact") {
+                  return Surface({ color: M3.surfaceContainer, cornerRadius: 20 },
+                    Column(M.fillMaxSize().padding(10).clickable(action("add")), { horizontalAlignment: Alignment.CenterHorizontally, verticalArrangement: Arrangement.Center },
+                      Text("Water", { fontSize: 10, color: M3.onSurfaceVariant, maxLines: 1 }),
+                      Text(cups + "/8", { fontSize: 20, fontWeight: Bold, color: M3.primary, maxLines: 1 })
+                    )
+                  );
+                }
+                if (ctx.size === "strip") {
+                  return Surface({ color: M3.surfaceContainer, cornerRadius: 22 },
+                    Row(M.fillMaxSize().padding({ horizontal: 14, vertical: 10 }), { verticalAlignment: Alignment.CenterVertically, horizontalArrangement: Arrangement.spacedBy(10) },
+                      Column(M.weight(1),
+                        Text("Water", { fontSize: 11, color: M3.onSurfaceVariant, maxLines: 1 }),
+                        Text(cups + " / 8 cups", { fontSize: 18, fontWeight: Bold, color: M3.onSurface, maxLines: 1 })
+                      ),
+                      Button("−", { backgroundColor: M3.surfaceContainerHigh, textColor: M3.onSurface, fontSize: 15, paddingHorizontal: 12, paddingVertical: 6, onTap: action("sub") }),
+                      Button("+", { backgroundColor: M3.primaryContainer, textColor: M3.onPrimaryContainer, fontSize: 15, paddingHorizontal: 12, paddingVertical: 6, onTap: action("add") })
+                    )
+                  );
+                }
                 const dots = Array.from({ length: 8 }, (_, i) => (i < cups ? 1 : 0));
                 return Surface({ color: M3.surfaceContainer },
                   Column(M.fillMaxSize().padding(16),
@@ -214,7 +255,7 @@ widget = {
 ```
 
 CONTEXT (`ctx`):
-- `ctx.now` (epoch ms), `ctx.timeZone`, `ctx.locale`, `ctx.width` (dp), `ctx.height` (dp), `ctx.size` ("small" | "wide" | "large"), `ctx.fontScale`, `ctx.state` (object of strings), `ctx.data` (object of strings).
+- `ctx.now` (epoch ms), `ctx.timeZone`, `ctx.locale`, `ctx.width` (dp), `ctx.height` (dp), `ctx.size` ("compact" | "strip" | "small" | "wide" | "large"), `ctx.fontScale`, `ctx.state` (object of strings), `ctx.data` (object of strings).
 
 UI PRIMITIVES:
 - `Surface({ color, cornerRadius? }, ...children)`
@@ -241,7 +282,7 @@ MODIFIERS & HELPERS:
 DESIGN PHILOSOPHY:
 - Calm, glanceable home-screen object (not a crowded dashboard).
 - Quiet sentence-case label + bold hero value + 1 clear visual/interactive motif.
-- Adapt cleanly to `ctx.size` ("small" 2x2 vs "wide" 4x2 vs "large" 4x4).
+- Adapt cleanly to `ctx.size`: `"compact"` (1×1 / 2×1 / 1×2), `"strip"` (4×1 bar), `"small"` (2×2), `"wide"` (4×2), `"large"` (4×4).
 - Now build the widget the user asks for below!
     """.trimIndent()
 }

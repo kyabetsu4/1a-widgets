@@ -113,7 +113,7 @@ Widgets are small JavaScript modules executed on-device inside an AndroidX V8 sa
 ## Design Philosophy (Restraint = Taste)
 - A home-screen widget is a calm, glanceable physical object — NOT a shrunken web dashboard.
 - Rule of Three: 1 quiet sentence-case label + 1 bold hero value + 1 iconic visual/interactive motif (Dots, LazyColumn, Checkbox, or +/- Buttons).
-- Adapt to ctx.size ("small" 2x2, "wide" 4x2, "large" 4x4) and ctx.width / ctx.height.
+- Adapt to ctx.size ("compact" 1x1/2x1/1x2, "strip" 4x1, "small" 2x2, "wide" 4x2, "large" 4x4) and ctx.width / ctx.height.
 - Prefer M3.* dynamic wallpaper tokens or subtle ColorProvider(lightHex, darkHex) pairs.
 - Avoid dark SaaS neon glow slop, redundant subtitles, ALL-CAPS pill clutter, and overcrowded tables.
 
