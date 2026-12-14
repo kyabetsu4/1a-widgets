@@ -50,7 +50,7 @@ object TapActionExecutor {
                         state.clear()
                         state.putAll(nextState)
                     }
-                    DynamicCanvasWidget().updateAll(context)
+                    DynamicCanvasWidget.refreshAllInstances(context)
                 }
             }
 
@@ -60,7 +60,7 @@ object TapActionExecutor {
                     val next = (current + action.step).coerceIn(action.min, action.max)
                     state[action.key] = next.toString()
                 }
-                DynamicCanvasWidget().updateAll(context)
+                DynamicCanvasWidget.refreshAllInstances(context)
             }
 
             is TapAction.Decrement -> {
@@ -69,7 +69,7 @@ object TapActionExecutor {
                     val next = (current - action.step).coerceIn(action.min, action.max)
                     state[action.key] = next.toString()
                 }
-                DynamicCanvasWidget().updateAll(context)
+                DynamicCanvasWidget.refreshAllInstances(context)
             }
 
             is TapAction.Toggle -> {
@@ -77,7 +77,7 @@ object TapActionExecutor {
                     val current = state[action.key] ?: initialState[action.key] ?: action.offValue
                     state[action.key] = if (current == action.onValue) action.offValue else action.onValue
                 }
-                DynamicCanvasWidget().updateAll(context)
+                DynamicCanvasWidget.refreshAllInstances(context)
             }
 
             is TapAction.Cycle -> {
@@ -88,14 +88,14 @@ object TapActionExecutor {
                     val nextIdx = if (idx == -1) 0 else (idx + 1) % action.values.size
                     state[action.key] = action.values[nextIdx]
                 }
-                DynamicCanvasWidget().updateAll(context)
+                DynamicCanvasWidget.refreshAllInstances(context)
             }
 
             is TapAction.SetState -> {
                 BlueprintStore.updateWidgetState(context, widgetId) { state ->
                     state[action.key] = action.value
                 }
-                DynamicCanvasWidget().updateAll(context)
+                DynamicCanvasWidget.refreshAllInstances(context)
             }
 
             is TapAction.HttpPost -> {

@@ -37,6 +37,7 @@ import com.glancecanvas.data.BlueprintStore
 import com.glancecanvas.schema.BlueprintParseResult
 import com.glancecanvas.schema.BlueprintParser
 import com.glancecanvas.schema.WidgetBlueprint
+import com.glancecanvas.widget.DynamicCanvasWidget
 import com.glancecanvas.worker.WidgetSyncWorker
 import kotlinx.coroutines.launch
 
@@ -109,7 +110,7 @@ class WidgetConfigActivity : ComponentActivity() {
                                     .fillMaxWidth()
                                     .clickable {
                                         scope.launch {
-                                            BlueprintStore.bindInstanceToWidget(
+                                            DynamicCanvasWidget.bindAndUpdate(
                                                 this@WidgetConfigActivity,
                                                 appWidgetId,
                                                 widgetId

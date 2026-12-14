@@ -149,6 +149,7 @@ fun WidgetPreviewBox(
             )
         ) {
             is JsRenderResult.Success -> {
+                ImageCache.prefetchAll(context, res.root, mergedData)
                 jsRenderedRoot = res.root
                 jsError = null
             }
@@ -158,6 +159,19 @@ fun WidgetPreviewBox(
             }
         }
         jsLoading = false
+    }
+
+    // Pre-fetched remote images shared across size switches and interactive state updates
+    // so tapping actions never flickers blank.
+    val activeRoot = if (blueprint.isJsWidget) jsRenderedRoot else blueprint.root
+    var preloadedImages by remember(blueprint.id) { mutableStateOf<Map<String, Bitmap>>(emptyMap()) }
+
+    LaunchedEffect(activeRoot, mergedData, refreshKey) {
+        val root = activeRoot ?: return@LaunchedEffect
+        val fetched = ImageCache.prefetchAll(context, root, mergedData)
+        if (fetched.isNotEmpty()) {
+            preloadedImages = preloadedImages + fetched
+        }
     }
 
     val onAction: (TapAction) -> Unit = { action ->
@@ -275,7 +289,6 @@ fun WidgetPreviewBox(
                     .background(Color.Transparent),
                 contentAlignment = Alignment.Center
             ) {
-                val activeRoot = if (blueprint.isJsWidget) jsRenderedRoot else blueprint.root
                 when {
                     jsError != null -> {
                         Box(
@@ -305,7 +318,8 @@ fun WidgetPreviewBox(
                             data = mergedData,
                             onAction = onAction,
                             interactive = interactive,
-                            extraModifier = Modifier.fillMaxSize().then(rootTap)
+                            extraModifier = Modifier.fillMaxSize().then(rootTap),
+                            images = preloadedImages
                         )
                     }
 
@@ -341,7 +355,8 @@ private fun RenderComposeNode(
     data: Map<String, String>,
     onAction: (TapAction) -> Unit,
     interactive: Boolean,
-    extraModifier: Modifier = Modifier
+    extraModifier: Modifier = Modifier,
+    images: Map<String, Bitmap> = emptyMap()
 ) {
     when (node) {
         is UiNode.ColumnNode -> {
@@ -367,7 +382,7 @@ private fun RenderComposeNode(
                 verticalArrangement = parseComposeVerticalArrangement(node.verticalAlignment)
             ) {
                 node.children.forEach { child ->
-                    RenderComposeChildInColumn(child, data, onAction, interactive)
+                    RenderComposeChildInColumn(child, data, onAction, interactive, images)
                 }
             }
         }
@@ -395,7 +410,7 @@ private fun RenderComposeNode(
                 verticalAlignment = parseComposeVertical(node.verticalAlignment)
             ) {
                 node.children.forEach { child ->
-                    RenderComposeChildInRow(child, data, onAction, interactive)
+                    RenderComposeChildInRow(child, data, onAction, interactive, images)
                 }
             }
         }
@@ -422,7 +437,7 @@ private fun RenderComposeNode(
                 contentAlignment = parseComposeBoxAlignment(node.contentAlignment)
             ) {
                 node.children.forEach { child ->
-                    RenderComposeNode(child, data, onAction, interactive)
+                    RenderComposeNode(child, data, onAction, interactive, images = images)
                 }
             }
         }
@@ -446,7 +461,7 @@ private fun RenderComposeNode(
                 verticalArrangement = Arrangement.spacedBy(node.spacing.dp)
             ) {
                 items(node.children) { child ->
-                    RenderComposeNode(child, data, onAction, interactive)
+                    RenderComposeNode(child, data, onAction, interactive, images = images)
                 }
             }
         }
@@ -655,12 +670,24 @@ private fun RenderComposeNode(
 
         is UiNode.ImageNode -> {
             val context = LocalContext.current
-            val resolvedUrl = BindingResolver.resolveTokens(node.url, data)
-            val bmp = remember(resolvedUrl) { ImageCache.getCachedBitmap(context, resolvedUrl) }
-            val mod = extraModifier
+            val resolvedUrl = BindingResolver.resolveTokens(node.url, data).trim()
+            val bmp = images[resolvedUrl] ?: remember(resolvedUrl, node.width, node.height) {
+                ImageCache.getCachedBitmap(context, resolvedUrl, node.width, node.height)
+            }
+            var mod = extraModifier
                 .size(node.width.coerceIn(8, 320).dp, node.height.coerceIn(8, 320).dp)
-                .clip(RoundedCornerShape(node.cornerRadius.coerceAtLeast(0).dp))
-                .let { if (interactive && node.onTap != null) it.clickable { onAction(node.onTap) } else it }
+            if (node.cornerRadius > 0) {
+                mod = mod.clip(RoundedCornerShape(node.cornerRadius.dp))
+            }
+            if (node.backgroundColor != null) {
+                mod = mod.background(resolveComposeColor(node.backgroundColor))
+            }
+            if (node.padding != null && node.padding > 0) {
+                mod = mod.padding(node.padding.dp)
+            }
+            if (interactive && node.onTap != null) {
+                mod = mod.clickable { onAction(node.onTap) }
+            }
 
             if (bmp != null) {
                 Image(
@@ -668,7 +695,7 @@ private fun RenderComposeNode(
                     contentDescription = null,
                     contentScale = when (node.contentScale.lowercase()) {
                         "crop", "fill" -> ContentScale.Crop
-                        "fillbounds", "bounds" -> ContentScale.FillBounds
+                        "fillbounds", "fill_bounds", "bounds" -> ContentScale.FillBounds
                         else -> ContentScale.Fit
                     },
                     modifier = mod
@@ -685,11 +712,12 @@ private fun ColumnScope.RenderComposeChildInColumn(
     child: UiNode,
     data: Map<String, String>,
     onAction: (TapAction) -> Unit,
-    interactive: Boolean
+    interactive: Boolean,
+    images: Map<String, Bitmap>
 ) {
     val w = composeChildWeight(child)
     val mod = if (w != null) Modifier.weight(w) else Modifier
-    RenderComposeNode(child, data, onAction, interactive, mod)
+    RenderComposeNode(child, data, onAction, interactive, mod, images)
 }
 
 @Composable
@@ -697,11 +725,12 @@ private fun RowScope.RenderComposeChildInRow(
     child: UiNode,
     data: Map<String, String>,
     onAction: (TapAction) -> Unit,
-    interactive: Boolean
+    interactive: Boolean,
+    images: Map<String, Bitmap>
 ) {
     val w = composeChildWeight(child)
     val mod = if (w != null) Modifier.weight(w) else Modifier
-    RenderComposeNode(child, data, onAction, interactive, mod)
+    RenderComposeNode(child, data, onAction, interactive, mod, images)
 }
 
 private fun composeChildWeight(node: UiNode): Float? = when (node) {
@@ -711,6 +740,7 @@ private fun composeChildWeight(node: UiNode): Float? = when (node) {
     is UiNode.LazyColumnNode -> node.weight?.takeIf { it > 0f }
     is UiNode.SpacerNode -> node.weight?.takeIf { it > 0f }
     is UiNode.ButtonNode -> node.weight?.takeIf { it > 0f }
+    is UiNode.ImageNode -> node.weight?.takeIf { it > 0f }
     else -> null
 }
 
