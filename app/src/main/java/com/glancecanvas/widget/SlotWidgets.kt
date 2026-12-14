@@ -46,12 +46,12 @@ import kotlinx.coroutines.launch
 class DynamicCanvasWidget : GlanceAppWidget() {
 
     /**
-     * Pre-renders all 3 responsive buckets (`small`, `wide`, `large`) into a single Android 12+
-     * `RemoteViews(Map<SizeF, RemoteViews>)` map so the launcher swaps layouts in 0ms as you drag
-     * the resize handles—no app wake-up, no V8 cold start, no double-flash.
+     * Pre-renders all 5 responsive buckets (`compact` 1×1, `strip` 4×1, `small` 2×2, `wide` 4×2,
+     * `large` 4×4) into a single Android 12+ `RemoteViews(Map<SizeF, RemoteViews>)` map so the
+     * launcher swaps layouts in 0ms as you drag the resize handles—no app wake-up, no V8 cold start.
      */
     override val sizeMode: SizeMode = SizeMode.Responsive(
-        setOf(SIZE_SMALL, SIZE_WIDE, SIZE_LARGE)
+        setOf(SIZE_COMPACT, SIZE_STRIP, SIZE_SMALL, SIZE_WIDE, SIZE_LARGE)
     )
     override val stateDefinition = PreferencesGlanceStateDefinition
 
@@ -217,6 +217,8 @@ class DynamicCanvasWidget : GlanceAppWidget() {
     }
 
     companion object {
+        private val SIZE_COMPACT = DpSize(40.dp, 40.dp)
+        private val SIZE_STRIP = DpSize(210.dp, 40.dp)
         private val SIZE_SMALL = DpSize(110.dp, 110.dp)
         private val SIZE_WIDE = DpSize(210.dp, 110.dp)
         private val SIZE_LARGE = DpSize(210.dp, 210.dp)
@@ -229,8 +231,9 @@ class DynamicCanvasWidget : GlanceAppWidget() {
 
         /**
          * Requests the Android launcher to pin a new home-screen widget pre-bound to [widgetId]
-         * at the requested [sizeBucket] ("small" 2×2, "wide" 4×2, or "large" 4×4), with a clean
-         * native preview [RemoteViews] so the system pin dialog never fails to inflate.
+         * at the requested [sizeBucket] ("compact" 1×1, "strip" 4×1, "small" 2×2, "wide" 4×2,
+         * or "large" 4×4), with a clean native preview [RemoteViews] so the system pin dialog
+         * never fails to inflate.
          */
         fun requestPinToHomeScreen(
             context: Context,
@@ -243,11 +246,15 @@ class DynamicCanvasWidget : GlanceAppWidget() {
 
             val slug = WidgetBlueprint.slugify(widgetId)
             val receiverClass = when (sizeBucket.lowercase()) {
+                "compact" -> GlanceCanvasWidgetCompactReceiver::class.java
+                "strip" -> GlanceCanvasWidgetStripReceiver::class.java
                 "small" -> GlanceCanvasWidgetSmallReceiver::class.java
                 "large" -> GlanceCanvasWidgetLargeReceiver::class.java
                 else -> GlanceCanvasWidgetReceiver::class.java
             }
             val sizeLabel = when (sizeBucket.lowercase()) {
+                "compact" -> "1×1"
+                "strip" -> "4×1"
                 "small" -> "2×2"
                 "large" -> "4×4"
                 else -> "4×2"
@@ -358,5 +365,7 @@ open class GlanceCanvasWidgetReceiver : GlanceAppWidgetReceiver() {
     }
 }
 
+class GlanceCanvasWidgetCompactReceiver : GlanceCanvasWidgetReceiver()
+class GlanceCanvasWidgetStripReceiver : GlanceCanvasWidgetReceiver()
 class GlanceCanvasWidgetSmallReceiver : GlanceCanvasWidgetReceiver()
 class GlanceCanvasWidgetLargeReceiver : GlanceCanvasWidgetReceiver()
