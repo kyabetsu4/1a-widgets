@@ -52,7 +52,19 @@
             </intent-filter>
         </activity>
 
-        <!-- Single Unlimited Dynamic Widget Provider -->
+        <!-- Dynamic Widget Providers (2×2, 4×2, 4×4 presets — all freely resizable) -->
+        <receiver
+            android:name=".widget.GlanceCanvasWidgetSmallReceiver"
+            android:exported="true"
+            android:label="@string/widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_2x2" />
+        </receiver>
+
         <receiver
             android:name=".widget.GlanceCanvasWidgetReceiver"
             android:exported="true"
@@ -63,6 +75,18 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.GlanceCanvasWidgetLargeReceiver"
+            android:exported="true"
+            android:label="@string/widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_4x4" />
         </receiver>
 
         <!-- Silent FCM Wake-Up Service for Cloud Widget Sync -->
