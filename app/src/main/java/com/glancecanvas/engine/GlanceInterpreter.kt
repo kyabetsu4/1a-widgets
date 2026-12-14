@@ -53,7 +53,8 @@ object GlanceInterpreter {
         widgetId: String,
         root: UiNode,
         data: Map<String, String>,
-        onTap: TapAction?
+        onTap: TapAction?,
+        images: Map<String, Bitmap> = emptyMap()
     ) {
         val tapModifier = if (onTap != null) {
             GlanceModifier.clickable(
@@ -67,7 +68,8 @@ object GlanceInterpreter {
             node = root,
             data = data,
             widgetId = widgetId,
-            extraModifier = GlanceModifier.fillMaxSize().then(tapModifier)
+            extraModifier = GlanceModifier.fillMaxSize().then(tapModifier),
+            images = images
         )
     }
 
@@ -124,7 +126,8 @@ object GlanceInterpreter {
         node: UiNode,
         data: Map<String, String>,
         widgetId: String = "widget",
-        extraModifier: GlanceModifier = GlanceModifier
+        extraModifier: GlanceModifier = GlanceModifier,
+        images: Map<String, Bitmap> = emptyMap()
     ) {
         when (node) {
             is UiNode.ColumnNode -> {
@@ -152,7 +155,7 @@ object GlanceInterpreter {
                     verticalAlignment = parseVerticalAlignment(node.verticalAlignment)
                 ) {
                     node.children.forEach { child ->
-                        RenderChildInColumn(child = child, data = data, widgetId = widgetId)
+                        RenderChildInColumn(child = child, data = data, widgetId = widgetId, images = images)
                     }
                 }
             }
@@ -182,7 +185,7 @@ object GlanceInterpreter {
                     verticalAlignment = parseVerticalAlignment(node.verticalAlignment)
                 ) {
                     node.children.forEach { child ->
-                        RenderChildInRow(child = child, data = data, widgetId = widgetId)
+                        RenderChildInRow(child = child, data = data, widgetId = widgetId, images = images)
                     }
                 }
             }
@@ -211,7 +214,7 @@ object GlanceInterpreter {
                     contentAlignment = parseBoxAlignment(node.contentAlignment)
                 ) {
                     node.children.forEach { child ->
-                        RenderNode(node = child, data = data, widgetId = widgetId)
+                        RenderNode(node = child, data = data, widgetId = widgetId, images = images)
                     }
                 }
             }
@@ -237,7 +240,7 @@ object GlanceInterpreter {
                                 .fillMaxWidth()
                                 .padding(bottom = if (index < node.children.lastIndex) node.spacing.dp else 0.dp)
                         ) {
-                            RenderNode(node = node.children[index], data = data, widgetId = widgetId)
+                            RenderNode(node = node.children[index], data = data, widgetId = widgetId, images = images)
                         }
                     }
                 }
@@ -473,14 +476,22 @@ object GlanceInterpreter {
 
             is UiNode.ImageNode -> {
                 val context = LocalContext.current
-                val resolvedUrl = BindingResolver.resolveTokens(node.url, data)
-                val bitmap = ImageCache.getCachedBitmap(context, resolvedUrl)
-                var imageModifier = extraModifier
-                    .size(
-                        width = node.width.coerceIn(8, 320).dp,
-                        height = node.height.coerceIn(8, 320).dp
-                    )
-                    .cornerRadius(node.cornerRadius.coerceAtLeast(0).dp)
+                val resolvedUrl = BindingResolver.resolveTokens(node.url, data).trim()
+                val bitmap = images[resolvedUrl]
+                    ?: ImageCache.getCachedBitmap(context, resolvedUrl, node.width, node.height)
+                var imageModifier = extraModifier.size(
+                    width = node.width.coerceIn(8, 320).dp,
+                    height = node.height.coerceIn(8, 320).dp
+                )
+                if (node.backgroundColor != null) {
+                    imageModifier = imageModifier.background(resolveColorProvider(node.backgroundColor))
+                }
+                if (node.cornerRadius > 0) {
+                    imageModifier = imageModifier.cornerRadius(node.cornerRadius.dp)
+                }
+                if (node.padding != null && node.padding > 0) {
+                    imageModifier = imageModifier.padding(node.padding.dp)
+                }
                 if (node.onTap != null) {
                     imageModifier = imageModifier.clickable(
                         actionRunCallback<BlueprintTapAction>(tapActionParameters(widgetId, node.onTap))
@@ -512,20 +523,22 @@ object GlanceInterpreter {
     private fun ColumnScope.RenderChildInColumn(
         child: UiNode,
         data: Map<String, String>,
-        widgetId: String
+        widgetId: String,
+        images: Map<String, Bitmap>
     ) {
         val mod = if (childWeight(child) != null) GlanceModifier.defaultWeight() else GlanceModifier
-        RenderNode(node = child, data = data, widgetId = widgetId, extraModifier = mod)
+        RenderNode(node = child, data = data, widgetId = widgetId, extraModifier = mod, images = images)
     }
 
     @Composable
     private fun RowScope.RenderChildInRow(
         child: UiNode,
         data: Map<String, String>,
-        widgetId: String
+        widgetId: String,
+        images: Map<String, Bitmap>
     ) {
         val mod = if (childWeight(child) != null) GlanceModifier.defaultWeight() else GlanceModifier
-        RenderNode(node = child, data = data, widgetId = widgetId, extraModifier = mod)
+        RenderNode(node = child, data = data, widgetId = widgetId, extraModifier = mod, images = images)
     }
 
     private fun childWeight(node: UiNode): Float? = when (node) {
@@ -535,6 +548,7 @@ object GlanceInterpreter {
         is UiNode.LazyColumnNode -> node.weight?.takeIf { it > 0f }
         is UiNode.SpacerNode -> node.weight?.takeIf { it > 0f }
         is UiNode.ButtonNode -> node.weight?.takeIf { it > 0f }
+        is UiNode.ImageNode -> node.weight?.takeIf { it > 0f }
         else -> null
     }
 
@@ -701,7 +715,7 @@ object GlanceInterpreter {
     private fun parseContentScale(value: String?): ContentScale =
         when (value?.lowercase()) {
             "crop", "fill" -> ContentScale.Crop
-            "fillbounds", "bounds" -> ContentScale.FillBounds
+            "fillbounds", "fill_bounds", "bounds" -> ContentScale.FillBounds
             else -> ContentScale.Fit
         }
 
