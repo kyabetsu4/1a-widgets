@@ -156,15 +156,8 @@ object GlanceInterpreter {
                 }
 
                 if (useGlass) {
-                    val backdrop = buildGlassBackdrop(
-                        widthHint = node.width,
-                        heightHint = node.height,
-                        cornerRadius = node.cornerRadius,
-                        backgroundColor = node.backgroundColor,
-                        glass = node.glass,
-                        borderColor = node.borderColor,
-                        borderWidth = node.borderWidth
-                    )
+                    val drawSheen = GlassSurfaceRenderer.shouldDrawGlassSheen(node.backgroundColor, node.glass)
+                    val backdrop = buildGlassFillSheen(node.backgroundColor, node.glass)
                     val innerMod = applyPadding(
                         GlanceModifier.fillMaxSize(),
                         node.padding, node.paddingStart, node.paddingEnd, node.paddingTop, node.paddingBottom
@@ -176,6 +169,14 @@ object GlanceInterpreter {
                             contentScale = ContentScale.FillBounds,
                             modifier = GlanceModifier.fillMaxSize()
                         )
+                        if (drawSheen && (node.cornerRadius ?: 0) > 0) {
+                            Image(
+                                provider = ImageProvider(GlassSurfaceRenderer.rimDrawableForRadius(node.cornerRadius)),
+                                contentDescription = null,
+                                contentScale = ContentScale.FillBounds,
+                                modifier = GlanceModifier.fillMaxSize()
+                            )
+                        }
                         Column(
                             modifier = innerMod,
                             horizontalAlignment = parseHorizontalAlignment(node.horizontalAlignment),
@@ -224,15 +225,8 @@ object GlanceInterpreter {
                 }
 
                 if (useGlass) {
-                    val backdrop = buildGlassBackdrop(
-                        widthHint = node.width,
-                        heightHint = node.height,
-                        cornerRadius = node.cornerRadius,
-                        backgroundColor = node.backgroundColor,
-                        glass = node.glass,
-                        borderColor = node.borderColor,
-                        borderWidth = node.borderWidth
-                    )
+                    val drawSheen = GlassSurfaceRenderer.shouldDrawGlassSheen(node.backgroundColor, node.glass)
+                    val backdrop = buildGlassFillSheen(node.backgroundColor, node.glass)
                     val innerMod = applyPadding(
                         GlanceModifier.fillMaxSize(),
                         node.padding, node.paddingStart, node.paddingEnd, node.paddingTop, node.paddingBottom
@@ -244,6 +238,14 @@ object GlanceInterpreter {
                             contentScale = ContentScale.FillBounds,
                             modifier = GlanceModifier.fillMaxSize()
                         )
+                        if (drawSheen && (node.cornerRadius ?: 0) > 0) {
+                            Image(
+                                provider = ImageProvider(GlassSurfaceRenderer.rimDrawableForRadius(node.cornerRadius)),
+                                contentDescription = null,
+                                contentScale = ContentScale.FillBounds,
+                                modifier = GlanceModifier.fillMaxSize()
+                            )
+                        }
                         Row(
                             modifier = innerMod,
                             horizontalAlignment = parseHorizontalAlignment(node.horizontalAlignment),
@@ -292,15 +294,8 @@ object GlanceInterpreter {
                 }
 
                 if (useGlass) {
-                    val backdrop = buildGlassBackdrop(
-                        widthHint = node.width,
-                        heightHint = node.height,
-                        cornerRadius = node.cornerRadius,
-                        backgroundColor = node.backgroundColor,
-                        glass = node.glass,
-                        borderColor = node.borderColor,
-                        borderWidth = node.borderWidth
-                    )
+                    val drawSheen = GlassSurfaceRenderer.shouldDrawGlassSheen(node.backgroundColor, node.glass)
+                    val backdrop = buildGlassFillSheen(node.backgroundColor, node.glass)
                     val innerMod = applyPadding(
                         GlanceModifier.fillMaxSize(),
                         node.padding, node.paddingStart, node.paddingEnd, node.paddingTop, node.paddingBottom
@@ -312,6 +307,14 @@ object GlanceInterpreter {
                             contentScale = ContentScale.FillBounds,
                             modifier = GlanceModifier.fillMaxSize()
                         )
+                        if (drawSheen && (node.cornerRadius ?: 0) > 0) {
+                            Image(
+                                provider = ImageProvider(GlassSurfaceRenderer.rimDrawableForRadius(node.cornerRadius)),
+                                contentDescription = null,
+                                contentScale = ContentScale.FillBounds,
+                                modifier = GlanceModifier.fillMaxSize()
+                            )
+                        }
                         Box(
                             modifier = innerMod,
                             contentAlignment = parseBoxAlignment(node.contentAlignment)
@@ -728,33 +731,19 @@ object GlanceInterpreter {
     }
 
     @Composable
-    private fun buildGlassBackdrop(
-        widthHint: Int?,
-        heightHint: Int?,
-        cornerRadius: Int?,
+    private fun buildGlassFillSheen(
         backgroundColor: String?,
-        glass: Boolean?,
-        borderColor: String?,
-        borderWidth: Float?
+        glass: Boolean?
     ): Bitmap {
         val context = LocalContext.current
-        val localSize = LocalSize.current
         val isDark = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
-        val wDp = widthHint?.takeIf { it > 0 } ?: localSize.width.value.toInt().coerceAtLeast(110)
-        val hDp = heightHint?.takeIf { it > 0 } ?: localSize.height.value.toInt().coerceAtLeast(60)
         val fillArgb = GlassSurfaceRenderer.resolveFillArgb(backgroundColor, isDark)
         val drawSheen = GlassSurfaceRenderer.shouldDrawGlassSheen(backgroundColor, glass)
-        val borderArgb = ColorParser.parseColorSpec(borderColor)?.forTheme(isDark)
-        return GlassSurfaceRenderer.getOrRenderBackdrop(
-            widthDp = wDp,
-            heightDp = hDp,
-            cornerRadiusDp = cornerRadius ?: 0,
+        return GlassSurfaceRenderer.getOrRenderFillSheen(
             fillArgb = fillArgb,
             isDark = isDark,
-            drawGlassSheen = drawSheen,
-            borderColorArgb = borderArgb,
-            borderWidthDp = borderWidth
+            drawGlassSheen = drawSheen
         )
     }
 
