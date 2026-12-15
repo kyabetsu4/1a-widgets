@@ -113,6 +113,11 @@
                 android:resource="@xml/widget_info_4x4" />
         </receiver>
 
+        <!-- Direct home-screen tap handler: runs taps in-process and pushes RemoteViews without WorkManager -->
+        <receiver
+            android:name=".widget.WidgetTapReceiver"
+            android:exported="false" />
+
         <!-- Silent FCM Wake-Up Service for Cloud Widget Sync -->
         <service
             android:name=".sync.WidgetPushMessagingService"
