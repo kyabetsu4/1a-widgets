@@ -3,6 +3,7 @@ package com.glancecanvas.ui
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -52,6 +53,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.glancecanvas.data.BlueprintStore
 import com.glancecanvas.engine.BindingResolver
+import com.glancecanvas.engine.ColorParser
+import com.glancecanvas.engine.GlassSurfaceRenderer
 import com.glancecanvas.engine.HtmlWidgetRenderer
 import com.glancecanvas.engine.ImageCache
 import com.glancecanvas.engine.JsRenderResult
@@ -372,12 +375,7 @@ private fun RenderComposeNode(
             if (node.height != null && node.height > 0) mod = mod.height(node.height.dp)
             if (node.fillMaxWidth) mod = mod.fillMaxWidth()
             if (node.fillMaxHeight) mod = mod.fillMaxHeight()
-            if (node.cornerRadius != null && node.cornerRadius > 0) {
-                mod = mod.clip(RoundedCornerShape(node.cornerRadius.dp))
-            }
-            if (node.backgroundColor != null) {
-                mod = mod.background(resolveComposeColor(node.backgroundColor))
-            }
+            mod = applyComposeSurfaceStyle(mod, node.backgroundColor, node.cornerRadius, node.glass, node.borderColor, node.borderWidth)
             if (interactive && node.onTap != null) {
                 mod = mod.clickable { onAction(node.onTap) }
             }
@@ -400,12 +398,7 @@ private fun RenderComposeNode(
             if (node.height != null && node.height > 0) mod = mod.height(node.height.dp)
             if (node.fillMaxWidth) mod = mod.fillMaxWidth()
             if (node.fillMaxHeight) mod = mod.fillMaxHeight()
-            if (node.cornerRadius != null && node.cornerRadius > 0) {
-                mod = mod.clip(RoundedCornerShape(node.cornerRadius.dp))
-            }
-            if (node.backgroundColor != null) {
-                mod = mod.background(resolveComposeColor(node.backgroundColor))
-            }
+            mod = applyComposeSurfaceStyle(mod, node.backgroundColor, node.cornerRadius, node.glass, node.borderColor, node.borderWidth)
             if (interactive && node.onTap != null) {
                 mod = mod.clickable { onAction(node.onTap) }
             }
@@ -428,12 +421,7 @@ private fun RenderComposeNode(
             if (node.height != null && node.height > 0) mod = mod.height(node.height.dp)
             if (node.fillMaxWidth) mod = mod.fillMaxWidth()
             if (node.fillMaxHeight) mod = mod.fillMaxHeight()
-            if (node.cornerRadius != null && node.cornerRadius > 0) {
-                mod = mod.clip(RoundedCornerShape(node.cornerRadius.dp))
-            }
-            if (node.backgroundColor != null) {
-                mod = mod.background(resolveComposeColor(node.backgroundColor))
-            }
+            mod = applyComposeSurfaceStyle(mod, node.backgroundColor, node.cornerRadius, node.glass, node.borderColor, node.borderWidth)
             if (interactive && node.onTap != null) {
                 mod = mod.clickable { onAction(node.onTap) }
             }
@@ -772,6 +760,56 @@ private fun applyComposePadding(
 }
 
 @Composable
+private fun applyComposeSurfaceStyle(
+    modifier: Modifier,
+    backgroundColor: String?,
+    cornerRadius: Int?,
+    glass: Boolean?,
+    borderColor: String?,
+    borderWidth: Float?
+): Modifier {
+    val dark = isSystemInDarkTheme()
+    val radius = (cornerRadius ?: 0).coerceAtLeast(0)
+    val shape = RoundedCornerShape(radius.dp)
+    val useGlass = GlassSurfaceRenderer.shouldUseGlassBackdrop(backgroundColor, glass, borderColor)
+    val drawSheen = GlassSurfaceRenderer.shouldDrawGlassSheen(backgroundColor, glass)
+
+    var mod = if (radius > 0) modifier.clip(shape) else modifier
+
+    if (useGlass) {
+        val fillColor = Color(GlassSurfaceRenderer.resolveFillArgb(backgroundColor, dark))
+        mod = mod.background(fillColor)
+        if (drawSheen) {
+            val topSheen = if (dark) Color(0x2EFFFFFF) else Color(0x55FFFFFF)
+            val midSheen = if (dark) Color(0x0CFFFFFF) else Color(0x18FFFFFF)
+            mod = mod.background(
+                Brush.verticalGradient(
+                    0.0f to topSheen,
+                    0.35f to midSheen,
+                    0.65f to Color.Transparent
+                )
+            )
+        }
+        val effectiveBorderWidth = (borderWidth ?: if (drawSheen || !borderColor.isNullOrBlank()) 1f else 0f)
+            .coerceIn(0f, 6f)
+        if (effectiveBorderWidth > 0f) {
+            val resolvedBorder = ColorParser.parseColorSpec(borderColor)?.let { Color(it.forTheme(dark)) }
+                ?: if (drawSheen) {
+                    if (dark) Color(0x33FFFFFF) else Color(0x66FFFFFF)
+                } else {
+                    Color.Transparent
+                }
+            if (resolvedBorder.alpha > 0f) {
+                mod = mod.border(effectiveBorderWidth.dp, resolvedBorder, shape)
+            }
+        }
+    } else if (backgroundColor != null) {
+        mod = mod.background(resolveComposeColor(backgroundColor))
+    }
+    return mod
+}
+
+@Composable
 private fun resolveComposeColor(
     tokenOrHex: String?,
     fallback: Color = MaterialTheme.colorScheme.surfaceContainer
@@ -781,10 +819,8 @@ private fun resolveComposeColor(
     val trimmed = tokenOrHex.trim()
     val dark = isSystemInDarkTheme()
 
-    if (trimmed.contains("|")) {
-        val parts = trimmed.split("|", limit = 2)
-        val chosen = if (dark) parts[1].trim() else parts[0].trim()
-        return runCatching { Color(android.graphics.Color.parseColor(chosen)) }.getOrDefault(fallback)
+    ColorParser.parseColorSpec(trimmed)?.let { parsed ->
+        return Color(parsed.forTheme(dark))
     }
 
     return when (trimmed) {
@@ -818,14 +854,7 @@ private fun resolveComposeColor(
         "inverseSurface" -> cs.inverseSurface
         "inverseOnSurface" -> cs.inverseOnSurface
         "inversePrimary" -> cs.inversePrimary
-        else -> {
-            if (trimmed.startsWith("#")) {
-                runCatching { Color(android.graphics.Color.parseColor(trimmed)) }
-                    .getOrDefault(fallback)
-            } else {
-                fallback
-            }
-        }
+        else -> fallback
     }
 }
 

@@ -145,10 +145,10 @@ widget = {
 \`\`\`
 
 ## Primitives & Helpers
-- Containers: Surface({ color, cornerRadius? }, ...), Column(mod?, opts?, ...), Row(mod?, opts?, ...), Box(mod?, opts?, ...), LazyColumn(mod?, { spacing? }, items(arr, fn))
+- Containers: Surface({ color, cornerRadius?, glass?, borderColor?, borderWidth? }, ...), Column(mod?, opts?, ...), Row(mod?, opts?, ...), Box(mod?, opts?, ...), LazyColumn(mod?, { spacing? }, items(arr, fn))
 - Elements: Text(str, mod?, { fontSize, fontWeight, color, maxLines, textAlign, onTap }), Spacer(mod), Dots(mod?, { data, columns, dotSize?, gap?, color, empty, onTapAction? }), Button(label, mod?, { backgroundColor, textColor, cornerRadius, fontSize, paddingHorizontal, paddingVertical, onTap }), Checkbox(label, stateKey, opts?), ProgressBar(progress, opts?), Badge(text, mod?, opts?), Image(url, mod?, opts?)
-- Modifiers (M): .fillMaxSize(), .fillMaxWidth(), .fillMaxHeight(), .width(dp), .height(dp), .size(w, h), .weight(w), .padding(all | { start, end, top, bottom, horizontal, vertical }), .background(color, RoundedCornerShape(dp)), .cornerRadius(dp), .clickable(action(...))
-- Colors: M3.surfaceContainer, M3.surfaceContainerHigh, M3.surfaceContainerHighest, M3.onSurface, M3.onSurfaceVariant, M3.primary, M3.onPrimary, M3.primaryContainer, M3.onPrimaryContainer, M3.secondaryContainer, M3.tertiary, M3.tertiaryContainer, M3.onTertiaryContainer, or ColorProvider("#light", "#dark")
+- Modifiers (M): .fillMaxSize(), .fillMaxWidth(), .fillMaxHeight(), .width(dp), .height(dp), .size(w, h), .weight(w), .padding(all | { start, end, top, bottom, horizontal, vertical }), .background(color, RoundedCornerShape(dp)), .cornerRadius(dp), .glass(true|false), .border(widthDp, color), .clickable(action(...))
+- Colors: M3.surfaceContainer, M3.surfaceContainerHigh, M3.surfaceContainerHighest, M3.onSurface, M3.onSurfaceVariant, M3.primary, M3.onPrimary, M3.primaryContainer, M3.onPrimaryContainer, M3.secondaryContainer, M3.tertiary, M3.tertiaryContainer, M3.onTertiaryContainer, or ColorProvider("#light", "#dark") — supports both opaque #RRGGBB and translucent #AARRGGBB (e.g. ColorProvider("#A8F4F8FA", "#9612171E") auto-renders frosted glass with sheen + 1dp rim unless glass: false)
 - Helpers: FontWeight (Normal, Medium, SemiBold, Bold), Arrangement.spacedBy(dp), Alignment, action(name, payload?)`;
 
 function slugify(input: string): string {

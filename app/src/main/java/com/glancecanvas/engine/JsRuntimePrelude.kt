@@ -49,6 +49,18 @@ object JsRuntimePrelude {
               return __makeMod(next);
             },
             cornerRadius(dp) { return __makeMod(Object.assign({}, base, { cornerRadius: Math.round(dp) })); },
+            glass(enabled) { return __makeMod(Object.assign({}, base, { glass: enabled === undefined ? true : Boolean(enabled) })); },
+            border(widthOrColor, maybeColor) {
+              const next = Object.assign({}, base);
+              if (typeof widthOrColor === "number") {
+                next.borderWidth = Number(widthOrColor);
+                if (maybeColor !== undefined) next.borderColor = __color(maybeColor);
+              } else if (widthOrColor !== undefined) {
+                next.borderWidth = 1;
+                next.borderColor = __color(widthOrColor);
+              }
+              return __makeMod(next);
+            },
             clip(shape) {
               if (shape && shape.cornerRadius !== undefined) {
                 return __makeMod(Object.assign({}, base, { cornerRadius: Math.round(shape.cornerRadius) }));
@@ -161,6 +173,9 @@ object JsRuntimePrelude {
           if (mod.paddingBottom !== undefined) node.paddingBottom = mod.paddingBottom;
           if (mod.backgroundColor !== undefined) node.backgroundColor = mod.backgroundColor;
           if (mod.cornerRadius !== undefined) node.cornerRadius = mod.cornerRadius;
+          if (mod.glass !== undefined) node.glass = mod.glass;
+          if (mod.borderColor !== undefined) node.borderColor = mod.borderColor;
+          if (mod.borderWidth !== undefined) node.borderWidth = mod.borderWidth;
           if (mod.width !== undefined) node.width = mod.width;
           if (mod.height !== undefined) node.height = mod.height;
           if (mod.weight !== undefined) node.weight = mod.weight;
@@ -180,6 +195,9 @@ object JsRuntimePrelude {
             verticalAlignment: vAlign || null,
             children: __insertSpacers(children, gap, false)
           }, mod);
+          if (opts.glass !== undefined) node.glass = Boolean(opts.glass);
+          if (opts.borderColor !== undefined) node.borderColor = __color(opts.borderColor);
+          if (opts.borderWidth !== undefined) node.borderWidth = Number(opts.borderWidth);
           return node;
         }
 
@@ -193,23 +211,30 @@ object JsRuntimePrelude {
             verticalAlignment: opts.verticalAlignment || null,
             children: __insertSpacers(children, gap, true)
           }, mod);
+          if (opts.glass !== undefined) node.glass = Boolean(opts.glass);
+          if (opts.borderColor !== undefined) node.borderColor = __color(opts.borderColor);
+          if (opts.borderWidth !== undefined) node.borderWidth = Number(opts.borderWidth);
           return node;
         }
 
         function Box(...args) {
           const { mod, opts, children } = __parseContainerArgs(args);
-          return __applyBoxMod({
+          const node = __applyBoxMod({
             type: "box",
             contentAlignment: opts.contentAlignment || "center",
             children
           }, mod);
+          if (opts.glass !== undefined) node.glass = Boolean(opts.glass);
+          if (opts.borderColor !== undefined) node.borderColor = __color(opts.borderColor);
+          if (opts.borderWidth !== undefined) node.borderWidth = Number(opts.borderWidth);
+          return node;
         }
 
         function Surface(...args) {
           const { mod, opts, children } = __parseContainerArgs(args);
           const bg = __color(opts.color) || mod.backgroundColor || "surfaceContainer";
           const radius = opts.cornerRadius !== undefined ? Math.round(opts.cornerRadius) : (mod.cornerRadius !== undefined ? mod.cornerRadius : 28);
-          return __applyBoxMod({
+          const node = __applyBoxMod({
             type: "box",
             backgroundColor: bg,
             cornerRadius: radius,
@@ -218,6 +243,10 @@ object JsRuntimePrelude {
             fillMaxHeight: true,
             children
           }, mod);
+          if (opts.glass !== undefined) node.glass = Boolean(opts.glass);
+          if (opts.borderColor !== undefined) node.borderColor = __color(opts.borderColor);
+          if (opts.borderWidth !== undefined) node.borderWidth = Number(opts.borderWidth);
+          return node;
         }
 
         function LazyColumn(...args) {
