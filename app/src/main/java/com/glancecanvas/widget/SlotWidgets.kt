@@ -28,6 +28,7 @@ import androidx.glance.state.PreferencesGlanceStateDefinition
 import com.glancecanvas.R
 import com.glancecanvas.data.BlueprintStore
 import com.glancecanvas.engine.BindingResolver
+import com.glancecanvas.engine.FastRenderCache
 import com.glancecanvas.engine.GlanceInterpreter
 import com.glancecanvas.engine.HtmlWidgetRenderer
 import com.glancecanvas.engine.ImageCache
@@ -56,6 +57,47 @@ class DynamicCanvasWidget : GlanceAppWidget() {
     override val stateDefinition = PreferencesGlanceStateDefinition
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
+        // Fast path: if ActionCallback already evaluated onAction + renderResponsive on the warm
+        // V8 isolate, render the pre-computed snapshot directly without DataStore/V8/network I/O.
+        val fastSnapshot = FastRenderCache.consume(id)
+        if (fastSnapshot != null) {
+            provideContent {
+                val currentSize = LocalSize.current
+                val sizeBucket = JsWidgetEngine.classifySize(
+                    widthDp = currentSize.width.value.toInt(),
+                    heightDp = currentSize.height.value.toInt()
+                )
+                val activeJsTree = fastSnapshot.jsTrees[sizeBucket]
+                    ?: fastSnapshot.jsTrees["small"]
+                    ?: fastSnapshot.jsTrees.values.firstOrNull()
+
+                GlanceTheme {
+                    when {
+                        activeJsTree != null -> {
+                            GlanceInterpreter.RenderRoot(
+                                widgetId = fastSnapshot.widgetId,
+                                root = activeJsTree,
+                                data = fastSnapshot.resolvedData,
+                                onTap = fastSnapshot.blueprint.onTap,
+                                images = fastSnapshot.preloadedImages
+                            )
+                        }
+
+                        fastSnapshot.blueprint.root != null -> {
+                            GlanceInterpreter.RenderRoot(
+                                widgetId = fastSnapshot.widgetId,
+                                root = fastSnapshot.blueprint.root,
+                                data = fastSnapshot.resolvedData,
+                                onTap = fastSnapshot.blueprint.onTap,
+                                images = fastSnapshot.preloadedImages
+                            )
+                        }
+                    }
+                }
+            }
+            return
+        }
+
         BlueprintStore.ensureSeeded(context)
 
         val appWidgetId = runCatching {
@@ -305,6 +347,25 @@ class DynamicCanvasWidget : GlanceAppWidget() {
                     }
                 }
                 DynamicCanvasWidget().update(context, glanceId)
+            } else {
+                DynamicCanvasWidget().updateAll(context)
+            }
+        }
+
+        /**
+         * Targets only the tapped [glanceId] for an immediate update (avoiding `updateAll` across
+         * unrelated home-screen widgets). Falls back to `updateAll` when invoked from in-app preview.
+         */
+        suspend fun fastUpdate(context: Context, glanceId: GlanceId?) {
+            if (glanceId != null) {
+                runCatching {
+                    updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
+                        prefs.toMutablePreferences().apply {
+                            this[KEY_REVISION] = System.currentTimeMillis()
+                        }
+                    }
+                    DynamicCanvasWidget().update(context, glanceId)
+                }
             } else {
                 DynamicCanvasWidget().updateAll(context)
             }

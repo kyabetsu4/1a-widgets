@@ -61,7 +61,7 @@ widget = {
 ### Layout & UI Primitives (Compose-Style)
 Options go in `{}` objects; children are passed as trailing arguments (arrays & `null`/`false` are flattened/ignored):
 
-- **`Surface({ color, cornerRadius? }, ...children)`** — Root card (`cornerRadius` defaults to `28`).
+- **`Surface({ color, cornerRadius?, glass?, borderColor?, borderWidth? }, ...children)`** — Root card (`cornerRadius` defaults to `28`). Supports 8-digit `#AARRGGBB` translucent colors (auto-applies frosted glass specular sheen + `1dp` rim unless `glass: false`) or explicit `glass: true`.
 - **`Column(modifier?, { horizontalAlignment?, verticalAlignment?, verticalArrangement? }, ...children)`**
 - **`Row(modifier?, { horizontalAlignment?, verticalAlignment?, horizontalArrangement? }, ...children)`**
 - **`Box(modifier?, { contentAlignment? }, ...children)`**
@@ -77,9 +77,9 @@ Options go in `{}` objects; children are passed as trailing arguments (arrays & 
 - **`Image(url, modifier?, { width, height, cornerRadius, contentScale, onTap })`**
 
 ### Modifiers, Colors & Helpers
-- **`Modifier` (`M`):** `.fillMaxSize()`, `.fillMaxWidth()`, `.fillMaxHeight()`, `.width(dp)`, `.height(dp)`, `.size(w, h)`, `.weight(w)`, `.padding(all | { start, end, top, bottom, horizontal, vertical })`, `.background(color, RoundedCornerShape(dp))`, `.cornerRadius(dp)`, `.clickable(action(...))`
+- **`Modifier` (`M`):** `.fillMaxSize()`, `.fillMaxWidth()`, `.fillMaxHeight()`, `.width(dp)`, `.height(dp)`, `.size(w, h)`, `.weight(w)`, `.padding(all | { start, end, top, bottom, horizontal, vertical })`, `.background(color, RoundedCornerShape(dp))`, `.cornerRadius(dp)`, `.glass(true|false)`, `.border(widthDp, color)`, `.clickable(action(...))`
 - **`M3` Dynamic Tokens:** `M3.surfaceContainer`, `M3.surfaceContainerHigh`, `M3.surfaceContainerHighest`, `M3.onSurface`, `M3.onSurfaceVariant`, `M3.primary`, `M3.onPrimary`, `M3.primaryContainer`, `M3.onPrimaryContainer`, `M3.secondaryContainer`, `M3.tertiary`, `M3.tertiaryContainer`, `M3.onTertiaryContainer`
-- **`ColorProvider(lightHex, darkHex)`:** Automatic light/dark hex pair (e.g. `ColorProvider("#0B6B4B", "#8FE0BC")`).
+- **`ColorProvider(lightHex, darkHex)`:** Automatic light/dark hex pair supporting both opaque `#RRGGBB` and translucent `#AARRGGBB` (e.g. `ColorProvider("#A8F4F8FA", "#9612171E")` for frosted glass).
 - **`FontWeight`:** `Normal`, `Medium`, `SemiBold`, `Bold`
 - **`Arrangement.spacedBy(dp)`**, **`Alignment`:** `Start`, `Center`, `End`, `Top`, `Bottom`, `CenterVertically`, `CenterHorizontally`, `TopStart`, `BottomStart`, etc.
 - **`action(name, payload?)`:** Triggers `widget.onAction(ctx, { name, payload })` right on the home screen!

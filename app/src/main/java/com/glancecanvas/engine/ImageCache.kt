@@ -108,6 +108,53 @@ object ImageCache {
     }
 
     /**
+     * Synchronous cache-only lookup (memory LRU -> disk) for all remote images across [roots].
+     * Never performs network I/O so interactive tap updates stay off the network critical path.
+     */
+    fun getCachedBitmapsForTrees(
+        context: Context,
+        roots: Collection<UiNode>,
+        data: Map<String, String>
+    ): Map<String, Bitmap> {
+        if (roots.isEmpty()) return emptyMap()
+        val result = linkedMapOf<String, Bitmap>()
+        for (root in roots) {
+            for (img in collectImageNodes(root)) {
+                val resolvedUrl = BindingResolver.resolveTokens(img.url, data).trim()
+                if (resolvedUrl.isEmpty() || result.containsKey(resolvedUrl)) continue
+                if (!resolvedUrl.startsWith("http://") && !resolvedUrl.startsWith("https://")) continue
+                val bmp = getCachedBitmap(context, resolvedUrl, img.width, img.height)
+                if (bmp != null) {
+                    result[resolvedUrl] = bmp
+                }
+            }
+        }
+        return result
+    }
+
+    /**
+     * Returns any HTTP(S) image URLs referenced in [roots] that are not yet present in memory/disk cache.
+     */
+    fun findUncachedImageUrls(
+        context: Context,
+        roots: Collection<UiNode>,
+        data: Map<String, String>
+    ): List<String> {
+        if (roots.isEmpty()) return emptyList()
+        val missing = linkedSetOf<String>()
+        for (root in roots) {
+            for (img in collectImageNodes(root)) {
+                val resolvedUrl = BindingResolver.resolveTokens(img.url, data).trim()
+                if (!resolvedUrl.startsWith("http://") && !resolvedUrl.startsWith("https://")) continue
+                if (getCachedBitmap(context, resolvedUrl, img.width, img.height) == null) {
+                    missing.add(resolvedUrl)
+                }
+            }
+        }
+        return missing.toList()
+    }
+
+    /**
      * Synchronous lookup for Glance composition or instant Compose preview rendering.
      * Checks in-memory LRU cache first, then disk cache. Never performs network I/O.
      */

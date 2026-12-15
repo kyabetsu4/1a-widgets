@@ -1,6 +1,8 @@
 package com.glancecanvas
 
 import com.glancecanvas.engine.BindingResolver
+import com.glancecanvas.engine.ColorParser
+import com.glancecanvas.engine.GlassSurfaceRenderer
 import com.glancecanvas.engine.ImageCache
 import com.glancecanvas.engine.JsWidgetEngine
 import com.glancecanvas.schema.BlueprintParseResult
@@ -222,6 +224,73 @@ class BlueprintEngineTest {
         assertEquals("surfaceContainerHigh", img.backgroundColor)
         assertEquals(1.0f, img.weight)
         assertTrue(img.onTap is TapAction.JsAction)
+    }
+
+    @Test
+    fun colorParser_preservesRgbAndArgbAlphaBytes() {
+        val opaque = ColorParser.parseHexArgb("#F4F8FA")!!
+        assertEquals(0xFF, ColorParser.alphaOf(opaque))
+        assertEquals(0xFFF4F8FA.toInt(), opaque)
+
+        val lightGlass = ColorParser.parseHexArgb("#A8F4F8FA")!!
+        assertEquals(0xA8, ColorParser.alphaOf(lightGlass))
+        assertEquals(0xA8F4F8FA.toInt(), lightGlass)
+
+        val darkGlass = ColorParser.parseHexArgb("#6B12171E")!!
+        assertEquals(0x6B, ColorParser.alphaOf(darkGlass))
+        assertEquals(0x6B12171E.toInt(), darkGlass)
+
+        val pair = ColorParser.parseColorSpec("#A8F4F8FA|#9612171E")!!
+        assertEquals(0xA8, pair.dayAlpha)
+        assertEquals(0x96, pair.nightAlpha)
+        assertTrue(pair.hasTranslucency)
+
+        assertEquals(0x00000000, ColorParser.parseHexArgb("transparent"))
+        assertEquals(null, ColorParser.parseColorSpec("surfaceContainer"))
+    }
+
+    @Test
+    fun glassSurface_enablesForTranslucentAndHonorsOptOut() {
+        // Opaque M3 and 6-digit hex stay on standard flat background path
+        assertEquals(false, GlassSurfaceRenderer.shouldUseGlassBackdrop("surfaceContainer", null, null))
+        assertEquals(false, GlassSurfaceRenderer.shouldUseGlassBackdrop("#FFFFFF|#12171E", null, null))
+
+        // Translucent #AARRGGBB auto-enables frosted glass
+        assertTrue(GlassSurfaceRenderer.shouldUseGlassBackdrop("#A8F4F8FA|#9612171E", null, null))
+        assertTrue(GlassSurfaceRenderer.shouldDrawGlassSheen("#A8F4F8FA|#9612171E", null))
+
+        // glass: false opts out of frosted sheen while keeping alpha backdrop
+        assertTrue(GlassSurfaceRenderer.shouldUseGlassBackdrop("#A8F4F8FA", false, null))
+        assertEquals(false, GlassSurfaceRenderer.shouldDrawGlassSheen("#A8F4F8FA", false))
+
+        // Explicit glass: true enables frosted glass even on M3 tokens
+        assertTrue(GlassSurfaceRenderer.shouldUseGlassBackdrop("surfaceContainer", true, null))
+        assertTrue(GlassSurfaceRenderer.shouldDrawGlassSheen("surfaceContainer", true))
+    }
+
+    @Test
+    fun glassSurfaceNode_deserializesGlassAndBorderFields() {
+        val json = """
+            {
+              "id": "frosted-card",
+              "name": "Frosted Card",
+              "root": {
+                "type": "box",
+                "backgroundColor": "#A8F4F8FA|#9612171E",
+                "cornerRadius": 28,
+                "glass": true,
+                "borderColor": "#66FFFFFF|#33FFFFFF",
+                "borderWidth": 1.5,
+                "children": []
+              }
+            }
+        """.trimIndent()
+        val result = BlueprintParser.parse(json)
+        assertTrue("Expected Success, got $result", result is BlueprintParseResult.Success)
+        val box = (result as BlueprintParseResult.Success).blueprint.root as UiNode.BoxNode
+        assertEquals(true, box.glass)
+        assertEquals("#66FFFFFF|#33FFFFFF", box.borderColor)
+        assertEquals(1.5f, box.borderWidth)
     }
 
     @Test

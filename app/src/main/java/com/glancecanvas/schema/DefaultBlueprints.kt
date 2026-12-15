@@ -258,7 +258,7 @@ CONTEXT (`ctx`):
 - `ctx.now` (epoch ms), `ctx.timeZone`, `ctx.locale`, `ctx.width` (dp), `ctx.height` (dp), `ctx.size` ("compact" | "strip" | "small" | "wide" | "large"), `ctx.fontScale`, `ctx.state` (object of strings), `ctx.data` (object of strings).
 
 UI PRIMITIVES:
-- `Surface({ color, cornerRadius? }, ...children)`
+- `Surface({ color, cornerRadius?, glass?, borderColor?, borderWidth? }, ...children)` (supports `#AARRGGBB` translucent glass surfaces; `glass: true` adds specular sheen + 1dp rim, auto-enabled for translucent `#AARRGGBB` unless `glass: false`)
 - `Column(modifier?, { horizontalAlignment?, verticalAlignment?, verticalArrangement? }, ...children)`
 - `Row(modifier?, { horizontalAlignment?, verticalAlignment?, horizontalArrangement? }, ...children)`
 - `Box(modifier?, { contentAlignment? }, ...children)`
@@ -273,9 +273,9 @@ UI PRIMITIVES:
 - `Image(url, modifier?, { width, height, cornerRadius, contentScale, onTap })` (supports HTTPS PNG/JPG URLs; `contentScale`: "fit" | "crop" | "fillBounds")
 
 MODIFIERS & HELPERS:
-- `Modifier` (`M`): `.fillMaxSize()`, `.fillMaxWidth()`, `.fillMaxHeight()`, `.width(dp)`, `.height(dp)`, `.size(w, h)`, `.weight(w)`, `.padding(all | { horizontal, vertical, start, end, top, bottom })`, `.background(color, RoundedCornerShape(dp))`, `.cornerRadius(dp)`, `.clickable(action(name, payload?))`
+- `Modifier` (`M`): `.fillMaxSize()`, `.fillMaxWidth()`, `.fillMaxHeight()`, `.width(dp)`, `.height(dp)`, `.size(w, h)`, `.weight(w)`, `.padding(all | { horizontal, vertical, start, end, top, bottom })`, `.background(color, RoundedCornerShape(dp))`, `.cornerRadius(dp)`, `.glass(true|false)`, `.border(widthDp, color)`, `.clickable(action(name, payload?))`
 - `M3` Material You tokens: `M3.surfaceContainer`, `M3.surfaceContainerHigh`, `M3.surfaceContainerHighest`, `M3.onSurface`, `M3.onSurfaceVariant`, `M3.primary`, `M3.onPrimary`, `M3.primaryContainer`, `M3.onPrimaryContainer`, `M3.secondaryContainer`, `M3.tertiary`, `M3.tertiaryContainer`, `M3.onTertiaryContainer`
-- `ColorProvider(lightHex, darkHex)` for automatic light/dark colors.
+- `ColorProvider(lightHex, darkHex)` for automatic light/dark colors (supports `#RRGGBB` and translucent `#AARRGGBB`, e.g. `ColorProvider("#A8F4F8FA", "#9612171E")`).
 - `FontWeight`: `Normal`, `Medium`, `SemiBold`, `Bold`
 - `Arrangement.spacedBy(dp)`, `Alignment`: `Start`, `Center`, `End`, `Top`, `Bottom`, `CenterVertically`, `CenterHorizontally`, `TopStart`, etc.
 

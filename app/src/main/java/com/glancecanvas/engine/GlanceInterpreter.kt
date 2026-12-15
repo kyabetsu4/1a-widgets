@@ -1,6 +1,7 @@
 package com.glancecanvas.engine
 
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
@@ -12,6 +13,7 @@ import androidx.glance.GlanceTheme
 import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
+import androidx.glance.LocalSize
 import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
@@ -131,12 +133,17 @@ object GlanceInterpreter {
     ) {
         when (node) {
             is UiNode.ColumnNode -> {
+                val useGlass = GlassSurfaceRenderer.shouldUseGlassBackdrop(
+                    node.backgroundColor,
+                    node.glass,
+                    node.borderColor
+                )
                 var modifier = extraModifier
                 if (node.width != null && node.width > 0) modifier = modifier.width(node.width.dp)
                 if (node.height != null && node.height > 0) modifier = modifier.height(node.height.dp)
                 if (node.fillMaxWidth) modifier = modifier.fillMaxWidth()
                 if (node.fillMaxHeight) modifier = modifier.fillMaxHeight()
-                if (node.backgroundColor != null) {
+                if (!useGlass && node.backgroundColor != null) {
                     modifier = modifier.background(resolveColorProvider(node.backgroundColor))
                 }
                 if (node.cornerRadius != null && node.cornerRadius > 0) {
@@ -147,26 +154,64 @@ object GlanceInterpreter {
                         actionRunCallback<BlueprintTapAction>(tapActionParameters(widgetId, node.onTap))
                     )
                 }
-                modifier = applyPadding(modifier, node.padding, node.paddingStart, node.paddingEnd, node.paddingTop, node.paddingBottom)
 
-                Column(
-                    modifier = modifier,
-                    horizontalAlignment = parseHorizontalAlignment(node.horizontalAlignment),
-                    verticalAlignment = parseVerticalAlignment(node.verticalAlignment)
-                ) {
-                    node.children.forEach { child ->
-                        RenderChildInColumn(child = child, data = data, widgetId = widgetId, images = images)
+                if (useGlass) {
+                    val backdrop = buildGlassBackdrop(
+                        widthHint = node.width,
+                        heightHint = node.height,
+                        cornerRadius = node.cornerRadius,
+                        backgroundColor = node.backgroundColor,
+                        glass = node.glass,
+                        borderColor = node.borderColor,
+                        borderWidth = node.borderWidth
+                    )
+                    val innerMod = applyPadding(
+                        GlanceModifier.fillMaxSize(),
+                        node.padding, node.paddingStart, node.paddingEnd, node.paddingTop, node.paddingBottom
+                    )
+                    Box(modifier = modifier, contentAlignment = Alignment.TopStart) {
+                        Image(
+                            provider = ImageProvider(backdrop),
+                            contentDescription = null,
+                            contentScale = ContentScale.FillBounds,
+                            modifier = GlanceModifier.fillMaxSize()
+                        )
+                        Column(
+                            modifier = innerMod,
+                            horizontalAlignment = parseHorizontalAlignment(node.horizontalAlignment),
+                            verticalAlignment = parseVerticalAlignment(node.verticalAlignment)
+                        ) {
+                            node.children.forEach { child ->
+                                RenderChildInColumn(child = child, data = data, widgetId = widgetId, images = images)
+                            }
+                        }
+                    }
+                } else {
+                    modifier = applyPadding(modifier, node.padding, node.paddingStart, node.paddingEnd, node.paddingTop, node.paddingBottom)
+                    Column(
+                        modifier = modifier,
+                        horizontalAlignment = parseHorizontalAlignment(node.horizontalAlignment),
+                        verticalAlignment = parseVerticalAlignment(node.verticalAlignment)
+                    ) {
+                        node.children.forEach { child ->
+                            RenderChildInColumn(child = child, data = data, widgetId = widgetId, images = images)
+                        }
                     }
                 }
             }
 
             is UiNode.RowNode -> {
+                val useGlass = GlassSurfaceRenderer.shouldUseGlassBackdrop(
+                    node.backgroundColor,
+                    node.glass,
+                    node.borderColor
+                )
                 var modifier = extraModifier
                 if (node.width != null && node.width > 0) modifier = modifier.width(node.width.dp)
                 if (node.height != null && node.height > 0) modifier = modifier.height(node.height.dp)
                 if (node.fillMaxWidth) modifier = modifier.fillMaxWidth()
                 if (node.fillMaxHeight) modifier = modifier.fillMaxHeight()
-                if (node.backgroundColor != null) {
+                if (!useGlass && node.backgroundColor != null) {
                     modifier = modifier.background(resolveColorProvider(node.backgroundColor))
                 }
                 if (node.cornerRadius != null && node.cornerRadius > 0) {
@@ -177,26 +222,64 @@ object GlanceInterpreter {
                         actionRunCallback<BlueprintTapAction>(tapActionParameters(widgetId, node.onTap))
                     )
                 }
-                modifier = applyPadding(modifier, node.padding, node.paddingStart, node.paddingEnd, node.paddingTop, node.paddingBottom)
 
-                Row(
-                    modifier = modifier,
-                    horizontalAlignment = parseHorizontalAlignment(node.horizontalAlignment),
-                    verticalAlignment = parseVerticalAlignment(node.verticalAlignment)
-                ) {
-                    node.children.forEach { child ->
-                        RenderChildInRow(child = child, data = data, widgetId = widgetId, images = images)
+                if (useGlass) {
+                    val backdrop = buildGlassBackdrop(
+                        widthHint = node.width,
+                        heightHint = node.height,
+                        cornerRadius = node.cornerRadius,
+                        backgroundColor = node.backgroundColor,
+                        glass = node.glass,
+                        borderColor = node.borderColor,
+                        borderWidth = node.borderWidth
+                    )
+                    val innerMod = applyPadding(
+                        GlanceModifier.fillMaxSize(),
+                        node.padding, node.paddingStart, node.paddingEnd, node.paddingTop, node.paddingBottom
+                    )
+                    Box(modifier = modifier, contentAlignment = Alignment.TopStart) {
+                        Image(
+                            provider = ImageProvider(backdrop),
+                            contentDescription = null,
+                            contentScale = ContentScale.FillBounds,
+                            modifier = GlanceModifier.fillMaxSize()
+                        )
+                        Row(
+                            modifier = innerMod,
+                            horizontalAlignment = parseHorizontalAlignment(node.horizontalAlignment),
+                            verticalAlignment = parseVerticalAlignment(node.verticalAlignment)
+                        ) {
+                            node.children.forEach { child ->
+                                RenderChildInRow(child = child, data = data, widgetId = widgetId, images = images)
+                            }
+                        }
+                    }
+                } else {
+                    modifier = applyPadding(modifier, node.padding, node.paddingStart, node.paddingEnd, node.paddingTop, node.paddingBottom)
+                    Row(
+                        modifier = modifier,
+                        horizontalAlignment = parseHorizontalAlignment(node.horizontalAlignment),
+                        verticalAlignment = parseVerticalAlignment(node.verticalAlignment)
+                    ) {
+                        node.children.forEach { child ->
+                            RenderChildInRow(child = child, data = data, widgetId = widgetId, images = images)
+                        }
                     }
                 }
             }
 
             is UiNode.BoxNode -> {
+                val useGlass = GlassSurfaceRenderer.shouldUseGlassBackdrop(
+                    node.backgroundColor,
+                    node.glass,
+                    node.borderColor
+                )
                 var modifier = extraModifier
                 if (node.width != null && node.width > 0) modifier = modifier.width(node.width.dp)
                 if (node.height != null && node.height > 0) modifier = modifier.height(node.height.dp)
                 if (node.fillMaxWidth) modifier = modifier.fillMaxWidth()
                 if (node.fillMaxHeight) modifier = modifier.fillMaxHeight()
-                if (node.backgroundColor != null) {
+                if (!useGlass && node.backgroundColor != null) {
                     modifier = modifier.background(resolveColorProvider(node.backgroundColor))
                 }
                 if (node.cornerRadius != null && node.cornerRadius > 0) {
@@ -207,14 +290,46 @@ object GlanceInterpreter {
                         actionRunCallback<BlueprintTapAction>(tapActionParameters(widgetId, node.onTap))
                     )
                 }
-                modifier = applyPadding(modifier, node.padding, node.paddingStart, node.paddingEnd, node.paddingTop, node.paddingBottom)
 
-                Box(
-                    modifier = modifier,
-                    contentAlignment = parseBoxAlignment(node.contentAlignment)
-                ) {
-                    node.children.forEach { child ->
-                        RenderNode(node = child, data = data, widgetId = widgetId, images = images)
+                if (useGlass) {
+                    val backdrop = buildGlassBackdrop(
+                        widthHint = node.width,
+                        heightHint = node.height,
+                        cornerRadius = node.cornerRadius,
+                        backgroundColor = node.backgroundColor,
+                        glass = node.glass,
+                        borderColor = node.borderColor,
+                        borderWidth = node.borderWidth
+                    )
+                    val innerMod = applyPadding(
+                        GlanceModifier.fillMaxSize(),
+                        node.padding, node.paddingStart, node.paddingEnd, node.paddingTop, node.paddingBottom
+                    )
+                    Box(modifier = modifier, contentAlignment = Alignment.TopStart) {
+                        Image(
+                            provider = ImageProvider(backdrop),
+                            contentDescription = null,
+                            contentScale = ContentScale.FillBounds,
+                            modifier = GlanceModifier.fillMaxSize()
+                        )
+                        Box(
+                            modifier = innerMod,
+                            contentAlignment = parseBoxAlignment(node.contentAlignment)
+                        ) {
+                            node.children.forEach { child ->
+                                RenderNode(node = child, data = data, widgetId = widgetId, images = images)
+                            }
+                        }
+                    }
+                } else {
+                    modifier = applyPadding(modifier, node.padding, node.paddingStart, node.paddingEnd, node.paddingTop, node.paddingBottom)
+                    Box(
+                        modifier = modifier,
+                        contentAlignment = parseBoxAlignment(node.contentAlignment)
+                    ) {
+                        node.children.forEach { child ->
+                            RenderNode(node = child, data = data, widgetId = widgetId, images = images)
+                        }
                     }
                 }
             }
@@ -613,6 +728,37 @@ object GlanceInterpreter {
     }
 
     @Composable
+    private fun buildGlassBackdrop(
+        widthHint: Int?,
+        heightHint: Int?,
+        cornerRadius: Int?,
+        backgroundColor: String?,
+        glass: Boolean?,
+        borderColor: String?,
+        borderWidth: Float?
+    ): Bitmap {
+        val context = LocalContext.current
+        val localSize = LocalSize.current
+        val isDark = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        val wDp = widthHint?.takeIf { it > 0 } ?: localSize.width.value.toInt().coerceAtLeast(110)
+        val hDp = heightHint?.takeIf { it > 0 } ?: localSize.height.value.toInt().coerceAtLeast(60)
+        val fillArgb = GlassSurfaceRenderer.resolveFillArgb(backgroundColor, isDark)
+        val drawSheen = GlassSurfaceRenderer.shouldDrawGlassSheen(backgroundColor, glass)
+        val borderArgb = ColorParser.parseColorSpec(borderColor)?.forTheme(isDark)
+        return GlassSurfaceRenderer.getOrRenderBackdrop(
+            widthDp = wDp,
+            heightDp = hDp,
+            cornerRadiusDp = cornerRadius ?: 0,
+            fillArgb = fillArgb,
+            isDark = isDark,
+            drawGlassSheen = drawSheen,
+            borderColorArgb = borderArgb,
+            borderWidthDp = borderWidth
+        )
+    }
+
+    @Composable
     fun resolveColorProvider(
         tokenOrHex: String?,
         fallback: ColorProvider = GlanceTheme.colors.widgetBackground
@@ -653,17 +799,16 @@ object GlanceInterpreter {
             "inverseOnSurface" -> colors.inverseOnSurface
             "inversePrimary" -> colors.inversePrimary
             else -> {
-                if (normalized.contains("|")) {
-                    val parts = normalized.split("|", limit = 2)
-                    runCatching {
-                        val day = Color(android.graphics.Color.parseColor(parts[0].trim()))
-                        val night = Color(android.graphics.Color.parseColor(parts[1].trim()))
-                        DayNightColorProvider(day = day, night = night)
-                    }.getOrDefault(fallback)
-                } else if (normalized.startsWith("#")) {
-                    runCatching {
-                        ColorProvider(Color(android.graphics.Color.parseColor(normalized)))
-                    }.getOrDefault(fallback)
+                val parsed = ColorParser.parseColorSpec(normalized)
+                if (parsed != null) {
+                    if (parsed.isSingleColor) {
+                        ColorProvider(Color(parsed.dayArgb))
+                    } else {
+                        DayNightColorProvider(
+                            day = Color(parsed.dayArgb),
+                            night = Color(parsed.nightArgb)
+                        )
+                    }
                 } else {
                     fallback
                 }
@@ -740,7 +885,7 @@ class BlueprintTapAction : ActionCallback {
             BlueprintJson.decodeFromString(TapAction.serializer(), actionJson)
         }.getOrNull() ?: return
 
-        TapActionExecutor.execute(context, widgetId, action)
+        TapActionExecutor.execute(context, widgetId, action, glanceId)
     }
 
     companion object {
