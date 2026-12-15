@@ -25,6 +25,7 @@ import androidx.glance.appwidget.LinearProgressIndicator
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionSendBroadcast
+import androidx.glance.appwidget.appWidgetBackground
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.lazy.LazyColumn as GlanceLazyColumn
 import androidx.glance.background
@@ -72,21 +73,37 @@ object GlanceInterpreter {
             GlanceModifier
         }
 
+        // Outermost container: tag as the app-widget background so One UI / Android apply their
+        // native continuous-curve mask, and default its radius to the system widget radius.
+        val radii = WidgetRadii.resolve(LocalContext.current)
+        var rootModifier = GlanceModifier.fillMaxSize().appWidgetBackground()
+        if (rootCornerRadius(root) == null) {
+            rootModifier = rootModifier.cornerRadius(radii.outerDp.dp)
+        }
+
         RenderNode(
             node = root,
             data = data,
             widgetId = widgetId,
-            extraModifier = GlanceModifier.fillMaxSize().then(tapModifier),
+            extraModifier = rootModifier.then(tapModifier),
             images = images
         )
     }
+
+    private fun rootCornerRadius(node: UiNode): Int? = when (node) {
+        is UiNode.ColumnNode -> node.cornerRadius
+        is UiNode.RowNode -> node.cornerRadius
+        is UiNode.BoxNode -> node.cornerRadius
+        is UiNode.LazyColumnNode -> node.cornerRadius
+        else -> null
+    }?.takeIf { it > 0 }
 
     @Composable
     fun RenderHtmlBitmap(
         widgetId: String,
         name: String,
         bitmap: Bitmap?,
-        cornerRadius: Int,
+        cornerRadius: Int?,
         onTap: TapAction?
     ) {
         val tapModifier = if (onTap != null) {
@@ -97,9 +114,11 @@ object GlanceInterpreter {
             GlanceModifier
         }
 
+        val effectiveRadius = cornerRadius ?: WidgetRadii.resolve(LocalContext.current).outerDp
         val baseModifier = GlanceModifier
             .fillMaxSize()
-            .let { if (cornerRadius > 0) it.cornerRadius(cornerRadius.dp) else it }
+            .appWidgetBackground()
+            .let { if (effectiveRadius > 0) it.cornerRadius(effectiveRadius.dp) else it }
             .then(tapModifier)
 
         if (bitmap != null) {
@@ -694,11 +713,13 @@ object GlanceInterpreter {
 
     @Composable
     fun ErrorFallbackCard(widgetId: String, errorMessage: String) {
+        val radii = WidgetRadii.resolve(LocalContext.current)
         Column(
             modifier = GlanceModifier
                 .fillMaxSize()
+                .appWidgetBackground()
                 .background(GlanceTheme.colors.errorContainer)
-                .cornerRadius(28.dp)
+                .cornerRadius(radii.outerDp.dp)
                 .padding(16.dp),
             verticalAlignment = Alignment.Vertical.CenterVertically,
             horizontalAlignment = Alignment.Horizontal.Start

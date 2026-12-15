@@ -144,6 +144,7 @@ object JsWidgetEngine {
     ): JsRenderResult = withContext(Dispatchers.Default) {
         val sizeClass = classifySize(widthDp, heightDp)
         val fontScale = context.resources.configuration.fontScale.coerceIn(0.85f, 1.5f)
+        val radii = WidgetRadii.resolve(context)
         val ctxJson = JSONObject().apply {
             put("now", System.currentTimeMillis())
             put("timeZone", TimeZone.getDefault().id)
@@ -152,6 +153,8 @@ object JsWidgetEngine {
             put("height", heightDp)
             put("size", sizeClass)
             put("fontScale", fontScale.toDouble())
+            put("cornerRadius", radii.outerDp)
+            put("innerRadius", radii.innerDp)
             put("state", JSONObject(state))
             put("data", JSONObject(data))
         }.toString()
@@ -172,6 +175,7 @@ object JsWidgetEngine {
                 }
               }
               ctx.state = Object.assign({}, initState, ctx.state);
+              __glcSetCtx(ctx);
               const tree = widget.render(ctx);
               if (!tree || typeof tree !== "object" || !tree.type) {
                 throw new Error("widget.render(ctx) must return a UI node (Surface, Column, Row, Box, etc.)");
@@ -243,6 +247,7 @@ object JsWidgetEngine {
                   size: p.size,
                   state: Object.assign({}, mergedState)
                 });
+                __glcSetCtx(ctx);
                 const tree = widget.render(ctx);
                 if (!tree || typeof tree !== "object" || !tree.type) {
                   throw new Error("widget.render(ctx) must return a UI node (Surface, Column, Row, Box, etc.)");
@@ -339,6 +344,7 @@ object JsWidgetEngine {
                   size: p.size,
                   state: Object.assign({}, nextState)
                 });
+                __glcSetCtx(ctx);
                 const tree = widget.render(ctx);
                 if (!tree || typeof tree !== "object" || !tree.type) {
                   throw new Error("widget.render(ctx) must return a UI node (Surface, Column, Row, Box, etc.)");
@@ -438,11 +444,14 @@ object JsWidgetEngine {
         data: Map<String, String>
     ): String {
         val fontScale = context.resources.configuration.fontScale.coerceIn(0.85f, 1.5f)
+        val radii = WidgetRadii.resolve(context)
         return JSONObject().apply {
             put("now", System.currentTimeMillis())
             put("timeZone", TimeZone.getDefault().id)
             put("locale", Locale.getDefault().toLanguageTag())
             put("fontScale", fontScale.toDouble())
+            put("cornerRadius", radii.outerDp)
+            put("innerRadius", radii.innerDp)
             put("state", JSONObject(state))
             put("data", JSONObject(data))
         }.toString()

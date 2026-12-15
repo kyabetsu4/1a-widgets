@@ -255,7 +255,7 @@ widget = {
 ```
 
 CONTEXT (`ctx`):
-- `ctx.now` (epoch ms), `ctx.timeZone`, `ctx.locale`, `ctx.width` (dp), `ctx.height` (dp), `ctx.size` ("compact" | "strip" | "small" | "wide" | "large"), `ctx.fontScale`, `ctx.state` (object of strings), `ctx.data` (object of strings).
+- `ctx.now` (epoch ms), `ctx.timeZone`, `ctx.locale`, `ctx.width` (dp), `ctx.height` (dp), `ctx.size` ("compact" | "strip" | "small" | "wide" | "large"), `ctx.fontScale`, `ctx.cornerRadius` / `ctx.innerRadius` (native launcher widget radii in dp; root `Surface` defaults to `ctx.cornerRadius`; concentric rule `r_inner = max(0, r_outer - padding)` via `concentricRadius(padding)`), `ctx.state` (object of strings), `ctx.data` (object of strings).
 
 UI PRIMITIVES:
 - `Surface({ color, cornerRadius?, glass?, borderColor?, borderWidth? }, ...children)` (supports `#AARRGGBB` translucent glass surfaces; `glass: true` adds specular sheen + 1dp rim, auto-enabled for translucent `#AARRGGBB` unless `glass: false`)

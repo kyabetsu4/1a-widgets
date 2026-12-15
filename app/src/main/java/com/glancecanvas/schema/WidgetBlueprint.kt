@@ -25,7 +25,8 @@ data class WidgetBlueprint(
     val root: UiNode? = null,
     val onTap: TapAction? = null,
     val html: String? = null,
-    val cornerRadius: Int = 28
+    /** `null` = use the launcher's native widget radius (`system_app_widget_background_radius`). */
+    val cornerRadius: Int? = null
 ) {
     init {
         require(!script.isNullOrBlank() || root != null || !html.isNullOrBlank()) {

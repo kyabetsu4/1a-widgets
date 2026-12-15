@@ -114,6 +114,7 @@ Widgets are small JavaScript modules executed on-device inside an AndroidX V8 sa
 - A home-screen widget is a calm, glanceable physical object — NOT a shrunken web dashboard.
 - Rule of Three: 1 quiet sentence-case label + 1 bold hero value + 1 iconic visual/interactive motif (Dots, LazyColumn, Checkbox, or +/- Buttons).
 - Adapt to ctx.size ("compact" 1x1/2x1/1x2, "strip" 4x1, "small" 2x2, "wide" 4x2, "large" 4x4) and ctx.width / ctx.height.
+- Corner radii: ctx.cornerRadius = native launcher widget radius (dp), ctx.innerRadius = native inner radius (dp). Root Surface defaults to ctx.cornerRadius. Concentric rule: r_inner = max(0, r_outer - padding); use concentricRadius(padding) or RoundedCornerShape(Math.max(0, ctx.cornerRadius - padding)) for nested cards.
 - Prefer M3.* dynamic wallpaper tokens or subtle ColorProvider(lightHex, darkHex) pairs.
 - Avoid dark SaaS neon glow slop, redundant subtitles, ALL-CAPS pill clutter, and overcrowded tables.
 
@@ -131,7 +132,7 @@ widget = {
     return ctx.state;
   },
   render(ctx) {
-    // ctx = { now, timeZone, locale, width, height, size, fontScale, state, data }
+    // ctx = { now, timeZone, locale, width, height, size, fontScale, cornerRadius, innerRadius, state, data }
     return Surface({ color: M3.surfaceContainer },
       Column(M.fillMaxSize().padding(16),
         Text("Counter", { fontSize: 13, color: M3.onSurfaceVariant }),

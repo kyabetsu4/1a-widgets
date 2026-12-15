@@ -107,7 +107,10 @@ fun WidgetPreviewBox(
     val effectiveW = if (blueprint.isJsWidget) preset.w else blueprint.widthDp
     val effectiveH = if (blueprint.isJsWidget) preset.h else blueprint.heightDp
     val aspect = (effectiveW.toFloat() / effectiveH.coerceAtLeast(1).toFloat()).coerceIn(0.65f, 4.8f)
-    val clipShape = RoundedCornerShape(blueprint.cornerRadius.coerceIn(0, 32).dp)
+    // Same radius the launcher applies to the real widget (system_app_widget_background_radius).
+    val clipRadiusDp = blueprint.cornerRadius?.coerceIn(0, 48)
+        ?: com.glancecanvas.engine.WidgetRadii.resolve(context).outerDp
+    val clipShape = RoundedCornerShape(clipRadiusDp.dp)
 
     val persistedState by remember(useCacheId) {
         if (useCacheId != null) BlueprintStore.widgetStateFlow(context, useCacheId)

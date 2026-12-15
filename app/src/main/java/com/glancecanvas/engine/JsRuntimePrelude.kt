@@ -9,6 +9,18 @@ package com.glancecanvas.engine
 object JsRuntimePrelude {
 
     val CODE: String = """
+        // Native launcher radii (dp), refreshed from ctx before every render.
+        const __radii = { outer: 24, inner: 16 };
+        function __glcSetCtx(ctx) {
+          if (ctx && typeof ctx.cornerRadius === "number") __radii.outer = ctx.cornerRadius;
+          if (ctx && typeof ctx.innerRadius === "number") __radii.inner = ctx.innerRadius;
+        }
+        // Concentric corner rule: r_inner = max(0, r_outer - padding). outerDp defaults to ctx.cornerRadius.
+        function concentricRadius(paddingDp, outerDp) {
+          const outer = outerDp !== undefined ? Number(outerDp) : __radii.outer;
+          return Math.max(0, Math.round(outer - (Number(paddingDp) || 0)));
+        }
+
         const __MOD_TAG = "__mod__";
         function __isMod(v) { return v && typeof v === "object" && v.__tag === __MOD_TAG; }
         function __isNode(v) { return v && typeof v === "object" && typeof v.type === "string" && !v.__tag; }
@@ -233,7 +245,7 @@ object JsRuntimePrelude {
         function Surface(...args) {
           const { mod, opts, children } = __parseContainerArgs(args);
           const bg = __color(opts.color) || mod.backgroundColor || "surfaceContainer";
-          const radius = opts.cornerRadius !== undefined ? Math.round(opts.cornerRadius) : (mod.cornerRadius !== undefined ? mod.cornerRadius : 28);
+          const radius = opts.cornerRadius !== undefined ? Math.round(opts.cornerRadius) : (mod.cornerRadius !== undefined ? mod.cornerRadius : __radii.outer);
           const node = __applyBoxMod({
             type: "box",
             backgroundColor: bg,

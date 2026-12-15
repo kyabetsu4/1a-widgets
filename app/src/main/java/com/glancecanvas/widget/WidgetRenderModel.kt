@@ -34,7 +34,7 @@ data class WidgetRenderModel(
     val images: Map<String, Bitmap> = emptyMap(),
     val isHtml: Boolean = false,
     val htmlBitmap: Bitmap? = null,
-    val cornerRadius: Int = 28,
+    val cornerRadius: Int? = null,
     val errorMessage: String? = null
 ) {
     /** Whether this model can be drawn without Glance's own session (no HTML/WebView bitmap). */

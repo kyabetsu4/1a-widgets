@@ -52,7 +52,7 @@ widget = {
     return { count: String(Number(ctx.state.count) + 1) };
   },
   render(ctx) {
-    // ctx: { now, timeZone, locale, width, height, size, fontScale, state, data }
+    // ctx: { now, timeZone, locale, width, height, size, fontScale, cornerRadius, innerRadius, state, data }
     return Surface({ color: M3.surfaceContainer }, ...);
   }
 };
@@ -61,7 +61,8 @@ widget = {
 ### Layout & UI Primitives (Compose-Style)
 Options go in `{}` objects; children are passed as trailing arguments (arrays & `null`/`false` are flattened/ignored):
 
-- **`Surface({ color, cornerRadius?, glass?, borderColor?, borderWidth? }, ...children)`** — Root card (`cornerRadius` defaults to `28`). Supports 8-digit `#AARRGGBB` translucent colors (auto-applies frosted glass specular sheen + `1dp` rim unless `glass: false`) or explicit `glass: true`.
+- **`Surface({ color, cornerRadius?, glass?, borderColor?, borderWidth? }, ...children)`** — Root card (`cornerRadius` defaults to `ctx.cornerRadius`, the launcher's native widget radius). Supports 8-digit `#AARRGGBB` translucent colors (auto-applies frosted glass specular sheen + `1dp` rim unless `glass: false`) or explicit `glass: true`.
+- **Corner radii:** `ctx.cornerRadius` = the launcher's native widget radius (`system_app_widget_background_radius`, dp; 24 below Android 12) and `ctx.innerRadius` = `system_app_widget_inner_radius` (dp). The root `Surface` defaults to `ctx.cornerRadius` and is tagged as the app-widget background so One UI masks it natively; only override `cornerRadius` deliberately. **Concentric rule:** a card nested inside padding `p` uses `r_inner = max(0, r_outer - p)`; call `concentricRadius(padding)` (uses `ctx.cornerRadius`; optional 2nd arg is a different outer radius) or `RoundedCornerShape(Math.max(0, ctx.cornerRadius - padding))`.
 - **`Column(modifier?, { horizontalAlignment?, verticalAlignment?, verticalArrangement? }, ...children)`**
 - **`Row(modifier?, { horizontalAlignment?, verticalAlignment?, horizontalArrangement? }, ...children)`**
 - **`Box(modifier?, { contentAlignment? }, ...children)`**

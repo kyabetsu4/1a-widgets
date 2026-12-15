@@ -9,7 +9,7 @@ import android.util.LruCache
 import com.glancecanvas.R
 
 /**
- * Generates ultra-lightweight (`4×64` = ~1 KB) `ARGB_8888` translucent fill + specular sheen
+ * Generates ultra-lightweight (`4×16` = 256 B) `ARGB_8888` translucent fill + specular sheen
  * bitmaps for Jetpack Glance `RemoteViews` surfaces.
  *
  * Corner rounding is delegated to Glance's native `.cornerRadius(dp)` outline clipping and
@@ -19,7 +19,9 @@ import com.glancecanvas.R
 object GlassSurfaceRenderer {
 
     private const val STRIP_W = 4
-    private const val STRIP_H = 64
+    // Kept tiny: an ImageView's intrinsic size is its bitmap size, which acts as a minimum
+    // height for wrap-content glass containers (16px is ~6dp).
+    private const val STRIP_H = 16
     private const val DEFAULT_GLASS_FILL_LIGHT_ARGB = 0xA8F4F8FA.toInt()
     private const val DEFAULT_GLASS_FILL_DARK_ARGB = 0x9612171E.toInt()
 
@@ -76,22 +78,31 @@ object GlassSurfaceRenderer {
         return if (isDark) DEFAULT_GLASS_FILL_DARK_ARGB else DEFAULT_GLASS_FILL_LIGHT_ARGB
     }
 
-    /**
-     * Picks the nearest vector `<shape>` rim drawable (`drawable` + `drawable-night`) for
-     * crisp, un-stretched `1dp` rounded borders at any widget aspect ratio.
-     */
-    fun rimDrawableForRadius(cornerRadiusDp: Int?): Int {
-        val r = cornerRadiusDp ?: 0
-        return when {
-            r >= 24 -> R.drawable.widget_glass_rim_28
-            r >= 18 -> R.drawable.widget_glass_rim_20
-            r >= 14 -> R.drawable.widget_glass_rim_16
-            else -> R.drawable.widget_glass_rim_12
-        }
+    private val RIM_RADII_DP = intArrayOf(8, 12, 16, 20, 24, 28, 32)
+
+    /** Nearest available rim radius (dp) for a container corner radius. */
+    fun rimRadiusBucket(cornerRadiusDp: Int?): Int {
+        val r = (cornerRadiusDp ?: 0).coerceAtLeast(0)
+        return RIM_RADII_DP.minByOrNull { kotlin.math.abs(it - r) } ?: 12
     }
 
     /**
-     * Renders (or retrieves from LRU cache) a `4×64` `ARGB_8888` vertical gradient bitmap
+     * Picks the nearest vector `<shape>` rim drawable (`drawable` + `drawable-night`) for
+     * crisp, un-stretched `1dp` rounded borders at any widget aspect ratio. Each drawable's
+     * stroke is inset by half its width (see the XML) so it stays concentric with the clip.
+     */
+    fun rimDrawableForRadius(cornerRadiusDp: Int?): Int = when (rimRadiusBucket(cornerRadiusDp)) {
+        8 -> R.drawable.widget_glass_rim_8
+        12 -> R.drawable.widget_glass_rim_12
+        16 -> R.drawable.widget_glass_rim_16
+        20 -> R.drawable.widget_glass_rim_20
+        24 -> R.drawable.widget_glass_rim_24
+        28 -> R.drawable.widget_glass_rim_28
+        else -> R.drawable.widget_glass_rim_32
+    }
+
+    /**
+     * Renders (or retrieves from LRU cache) a `4×16` `ARGB_8888` vertical gradient bitmap
      * containing the translucent base fill plus optional top-to-bottom specular glass sheen.
      * Clipped cleanly by Glance's native `.cornerRadius(dp)` outline with zero corner distortion.
      */
