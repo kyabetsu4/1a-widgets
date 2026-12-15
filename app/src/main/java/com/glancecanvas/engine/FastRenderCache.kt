@@ -1,42 +1,41 @@
 package com.glancecanvas.engine
 
-import android.graphics.Bitmap
-import androidx.glance.GlanceId
-import com.glancecanvas.schema.UiNode
-import com.glancecanvas.schema.WidgetBlueprint
+import com.glancecanvas.widget.WidgetRenderModel
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Pre-rendered widget snapshot produced during an interactive tap (`ActionCallback.onAction`)
- * so `DynamicCanvasWidget.provideGlance` can render immediately without re-running V8 or
- * hitting DataStore / network on the critical path.
+ * Pre-rendered widget snapshot produced by a tap handler when it has to fall back to a Glance
+ * session update (pre-Android 12, HTML widgets, or a failed direct push), so
+ * `DynamicCanvasWidget.provideGlance` can render immediately without re-running V8 or hitting
+ * DataStore / network on the critical path.
  */
 data class FastRenderSnapshot(
-    val widgetId: String,
-    val blueprint: WidgetBlueprint,
-    val jsTrees: Map<String, UiNode>,
-    val resolvedData: Map<String, String>,
-    val preloadedImages: Map<String, Bitmap>,
+    val model: WidgetRenderModel,
     val createdAtMs: Long = System.currentTimeMillis()
 )
 
+/** Tap snapshots keyed by the concrete home-screen `appWidgetId`. */
 object FastRenderCache {
     private const val MAX_AGE_MS = 15_000L
-    private val byGlanceId = ConcurrentHashMap<String, FastRenderSnapshot>()
+    private val byAppWidgetId = ConcurrentHashMap<Int, FastRenderSnapshot>()
 
-    fun put(glanceId: GlanceId, snapshot: FastRenderSnapshot) {
-        byGlanceId[glanceId.toString()] = snapshot
+    fun put(appWidgetId: Int, snapshot: FastRenderSnapshot) {
+        byAppWidgetId[appWidgetId] = snapshot
     }
 
-    fun consume(glanceId: GlanceId): FastRenderSnapshot? {
-        val snap = byGlanceId.remove(glanceId.toString()) ?: return null
+    fun consume(appWidgetId: Int): FastRenderSnapshot? {
+        val snap = byAppWidgetId.remove(appWidgetId) ?: return null
         if (System.currentTimeMillis() - snap.createdAtMs > MAX_AGE_MS) {
             return null
         }
         return snap
     }
 
+    fun invalidate(appWidgetId: Int) {
+        byAppWidgetId.remove(appWidgetId)
+    }
+
     fun clear() {
-        byGlanceId.clear()
+        byAppWidgetId.clear()
     }
 }

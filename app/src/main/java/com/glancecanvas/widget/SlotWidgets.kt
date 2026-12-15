@@ -14,8 +14,6 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.glance.GlanceId
-import androidx.glance.GlanceTheme
-import androidx.glance.LocalSize
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
@@ -29,7 +27,6 @@ import com.glancecanvas.R
 import com.glancecanvas.data.BlueprintStore
 import com.glancecanvas.engine.BindingResolver
 import com.glancecanvas.engine.FastRenderCache
-import com.glancecanvas.engine.GlanceInterpreter
 import com.glancecanvas.engine.HtmlWidgetRenderer
 import com.glancecanvas.engine.ImageCache
 import com.glancecanvas.engine.JsResponsiveRenderResult
@@ -51,58 +48,37 @@ class DynamicCanvasWidget : GlanceAppWidget() {
      * `large` 4×4) into a single Android 12+ `RemoteViews(Map<SizeF, RemoteViews>)` map so the
      * launcher swaps layouts in 0ms as you drag the resize handles—no app wake-up, no V8 cold start.
      */
-    override val sizeMode: SizeMode = SizeMode.Responsive(
-        setOf(SIZE_COMPACT, SIZE_STRIP, SIZE_SMALL, SIZE_WIDE, SIZE_LARGE)
-    )
+    override val sizeMode: SizeMode = SizeMode.Responsive(RESPONSIVE_SIZES.toSet())
     override val stateDefinition = PreferencesGlanceStateDefinition
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        // Fast path: if ActionCallback already evaluated onAction + renderResponsive on the warm
-        // V8 isolate, render the pre-computed snapshot directly without DataStore/V8/network I/O.
-        val fastSnapshot = FastRenderCache.consume(id)
-        if (fastSnapshot != null) {
-            provideContent {
-                val currentSize = LocalSize.current
-                val sizeBucket = JsWidgetEngine.classifySize(
-                    widthDp = currentSize.width.value.toInt(),
-                    heightDp = currentSize.height.value.toInt()
-                )
-                val activeJsTree = fastSnapshot.jsTrees[sizeBucket]
-                    ?: fastSnapshot.jsTrees["small"]
-                    ?: fastSnapshot.jsTrees.values.firstOrNull()
-
-                GlanceTheme {
-                    when {
-                        activeJsTree != null -> {
-                            GlanceInterpreter.RenderRoot(
-                                widgetId = fastSnapshot.widgetId,
-                                root = activeJsTree,
-                                data = fastSnapshot.resolvedData,
-                                onTap = fastSnapshot.blueprint.onTap,
-                                images = fastSnapshot.preloadedImages
-                            )
-                        }
-
-                        fastSnapshot.blueprint.root != null -> {
-                            GlanceInterpreter.RenderRoot(
-                                widgetId = fastSnapshot.widgetId,
-                                root = fastSnapshot.blueprint.root,
-                                data = fastSnapshot.resolvedData,
-                                onTap = fastSnapshot.blueprint.onTap,
-                                images = fastSnapshot.preloadedImages
-                            )
-                        }
-                    }
-                }
-            }
-            return
-        }
-
-        BlueprintStore.ensureSeeded(context)
-
         val appWidgetId = runCatching {
             GlanceAppWidgetManager(context).getAppWidgetId(id)
-        }.getOrDefault(-1)
+        }.getOrDefault(AppWidgetManager.INVALID_APPWIDGET_ID)
+
+        // Anything pushed directly after this point is newer than what we load below.
+        val baseSeq = DirectWidgetPush.currentSeq()
+
+        // Fast path: when a tap had to fall back to a Glance update, the tap handler already
+        // evaluated onAction + renderResponsive on the warm V8 isolate. Render that snapshot
+        // directly without DataStore/V8/network I/O.
+        val fastSnapshot = FastRenderCache.consume(appWidgetId)
+        val model = fastSnapshot?.model ?: loadRenderModel(context, id, appWidgetId)
+        provideContent {
+            LiveDynamicCanvasContent(base = model, baseSeq = baseSeq, appWidgetId = appWidgetId)
+        }
+    }
+
+    /**
+     * Full (non-tap) render: resolves the bound widget, data bindings and state, runs the JS
+     * widget once for every responsive size bucket, and preloads images.
+     */
+    private suspend fun loadRenderModel(
+        context: Context,
+        id: GlanceId,
+        appWidgetId: Int
+    ): WidgetRenderModel {
+        BlueprintStore.ensureSeeded(context)
 
         val glancePrefs: Preferences? = runCatching {
             getAppWidgetState(context, PreferencesGlanceStateDefinition, id)
@@ -110,7 +86,7 @@ class DynamicCanvasWidget : GlanceAppWidget() {
 
         val allWidgets = BlueprintStore.getAllWidgets(context)
         val glanceBoundId = glancePrefs?.get(KEY_WIDGET_ID)?.takeIf { it.isNotBlank() }
-        val storeBoundId = if (appWidgetId != -1) {
+        val storeBoundId = if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
             BlueprintStore.getWidgetIdForInstance(context, appWidgetId)
         } else {
             null
@@ -133,27 +109,24 @@ class DynamicCanvasWidget : GlanceAppWidget() {
             BlueprintParser.parse(rawJson)
         }
 
-        val resolvedData = when (parseResult) {
-            is BlueprintParseResult.Success -> {
-                val baseBindings = if (cachedData.isEmpty() && parseResult.blueprint.dataSources.isNotEmpty()) {
-                    val localSources = parseResult.blueprint.dataSources.filterNot {
-                        it is DataSource.HttpGet
-                    }
-                    BindingResolver.resolveAll(context, localSources, cachedData)
-                } else {
-                    cachedData
-                }
-                parseResult.blueprint.initialState + baseBindings + widgetState
-            }
-
-            is BlueprintParseResult.Error -> emptyMap()
+        if (parseResult is BlueprintParseResult.Error) {
+            return WidgetRenderModel(
+                widgetId = resolvedWidgetId,
+                errorMessage = parseResult.message
+            )
         }
+        val bp = (parseResult as BlueprintParseResult.Success).blueprint
+
+        val baseBindings = if (cachedData.isEmpty() && bp.dataSources.isNotEmpty()) {
+            val localSources = bp.dataSources.filterNot { it is DataSource.HttpGet }
+            BindingResolver.resolveAll(context, localSources, cachedData)
+        } else {
+            cachedData
+        }
+        val resolvedData = bp.initialState + baseBindings + widgetState
 
         var jsTrees: Map<String, UiNode> = emptyMap()
-        var jsError: String? = null
-
-        if (parseResult is BlueprintParseResult.Success && parseResult.blueprint.isJsWidget) {
-            val bp = parseResult.blueprint
+        if (bp.isJsWidget) {
             when (
                 val res = JsWidgetEngine.renderResponsive(
                     context = context,
@@ -163,14 +136,17 @@ class DynamicCanvasWidget : GlanceAppWidget() {
                 )
             ) {
                 is JsResponsiveRenderResult.Success -> jsTrees = res.trees
-                is JsResponsiveRenderResult.Error -> jsError = res.message
+                is JsResponsiveRenderResult.Error -> return WidgetRenderModel(
+                    widgetId = resolvedWidgetId,
+                    name = bp.name,
+                    errorMessage = res.message
+                )
             }
         }
 
         val treesToPrefetch: List<UiNode> = when {
             jsTrees.isNotEmpty() -> jsTrees.values.toList()
-            parseResult is BlueprintParseResult.Success && parseResult.blueprint.root != null ->
-                listOf(parseResult.blueprint.root)
+            bp.root != null -> listOf(bp.root)
             else -> emptyList()
         }
         val preloadedImages: Map<String, Bitmap> = if (treesToPrefetch.isNotEmpty()) {
@@ -183,79 +159,25 @@ class DynamicCanvasWidget : GlanceAppWidget() {
             emptyMap()
         }
 
-        val renderedBitmap = if (parseResult is BlueprintParseResult.Success && parseResult.blueprint.isHtmlWidget) {
+        val renderedBitmap = if (bp.isHtmlWidget) {
             ImageCache.getRenderedWidgetBitmap(context, resolvedWidgetId)
                 ?: HtmlWidgetRenderer.renderToCache(
                     context = context,
                     widgetId = resolvedWidgetId,
-                    blueprint = parseResult.blueprint,
+                    blueprint = bp,
                     data = resolvedData
                 )
         } else {
             null
         }
 
-        provideContent {
-            val currentSize = LocalSize.current
-            val sizeBucket = JsWidgetEngine.classifySize(
-                widthDp = currentSize.width.value.toInt(),
-                heightDp = currentSize.height.value.toInt()
-            )
-            val activeJsTree = jsTrees[sizeBucket] ?: jsTrees["small"] ?: jsTrees.values.firstOrNull()
-
-            GlanceTheme {
-                when (parseResult) {
-                    is BlueprintParseResult.Success -> {
-                        val bp = parseResult.blueprint
-                        when {
-                            jsError != null -> {
-                                GlanceInterpreter.ErrorFallbackCard(
-                                    widgetId = resolvedWidgetId,
-                                    errorMessage = jsError!!
-                                )
-                            }
-
-                            activeJsTree != null -> {
-                                GlanceInterpreter.RenderRoot(
-                                    widgetId = resolvedWidgetId,
-                                    root = activeJsTree,
-                                    data = resolvedData,
-                                    onTap = bp.onTap,
-                                    images = preloadedImages
-                                )
-                            }
-
-                            bp.isHtmlWidget -> {
-                                GlanceInterpreter.RenderHtmlBitmap(
-                                    widgetId = resolvedWidgetId,
-                                    name = bp.name,
-                                    bitmap = renderedBitmap,
-                                    cornerRadius = bp.cornerRadius,
-                                    onTap = bp.onTap
-                                )
-                            }
-
-                            bp.root != null -> {
-                                GlanceInterpreter.RenderRoot(
-                                    widgetId = resolvedWidgetId,
-                                    root = bp.root,
-                                    data = resolvedData,
-                                    onTap = bp.onTap,
-                                    images = preloadedImages
-                                )
-                            }
-                        }
-                    }
-
-                    is BlueprintParseResult.Error -> {
-                        GlanceInterpreter.ErrorFallbackCard(
-                            widgetId = resolvedWidgetId,
-                            errorMessage = parseResult.message
-                        )
-                    }
-                }
-            }
-        }
+        return WidgetRenderModel.fromBlueprint(
+            widgetId = resolvedWidgetId,
+            blueprint = bp,
+            jsTrees = jsTrees,
+            data = resolvedData,
+            images = preloadedImages
+        ).copy(htmlBitmap = renderedBitmap)
     }
 
     companion object {
@@ -264,6 +186,10 @@ class DynamicCanvasWidget : GlanceAppWidget() {
         private val SIZE_SMALL = DpSize(110.dp, 110.dp)
         private val SIZE_WIDE = DpSize(210.dp, 110.dp)
         private val SIZE_LARGE = DpSize(210.dp, 210.dp)
+
+        /** The declared `SizeMode.Responsive` sizes, shared with [DirectWidgetPush]. */
+        val RESPONSIVE_SIZES: List<DpSize> =
+            listOf(SIZE_COMPACT, SIZE_STRIP, SIZE_SMALL, SIZE_WIDE, SIZE_LARGE)
 
         val KEY_WIDGET_ID = stringPreferencesKey("bound_widget_id")
         val KEY_REVISION = longPreferencesKey("render_revision")
@@ -336,6 +262,7 @@ class DynamicCanvasWidget : GlanceAppWidget() {
         suspend fun bindAndUpdate(context: Context, appWidgetId: Int, widgetId: String) {
             val slug = WidgetBlueprint.slugify(widgetId)
             BlueprintStore.bindInstanceToWidget(context, appWidgetId, slug)
+            FastRenderCache.invalidate(appWidgetId)
 
             val manager = GlanceAppWidgetManager(context)
             val glanceId = runCatching { manager.getGlanceIdBy(appWidgetId) }.getOrNull()
@@ -353,8 +280,12 @@ class DynamicCanvasWidget : GlanceAppWidget() {
         }
 
         /**
-         * Targets only the tapped [glanceId] for an immediate update (avoiding `updateAll` across
-         * unrelated home-screen widgets). Falls back to `updateAll` when invoked from in-app preview.
+         * Glance-session update for the tapped [glanceId] (avoiding `updateAll` across unrelated
+         * home-screen widgets). Falls back to `updateAll` when invoked from in-app preview.
+         *
+         * Not used on the interactive home-screen tap path, which pushes `RemoteViews` directly
+         * via [DirectWidgetPush]; this goes through Glance's `SessionWorker` (WorkManager) and is
+         * only the fallback for pre-Android 12, HTML widgets, or a failed direct push.
          */
         suspend fun fastUpdate(context: Context, glanceId: GlanceId?) {
             if (glanceId != null) {
@@ -375,6 +306,8 @@ class DynamicCanvasWidget : GlanceAppWidget() {
          * Forces all active home-screen widget instances to re-run [provideGlance] with fresh state.
          */
         suspend fun refreshAllInstances(context: Context) {
+            // New data/blueprints supersede any tap snapshot still waiting for provideGlance.
+            FastRenderCache.clear()
             val manager = GlanceAppWidgetManager(context)
             val ids = runCatching { manager.getGlanceIds(DynamicCanvasWidget::class.java) }
                 .getOrDefault(emptyList())
@@ -420,6 +353,8 @@ open class GlanceCanvasWidgetReceiver : GlanceAppWidgetReceiver() {
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
         super.onDeleted(context, appWidgetIds)
+        DirectWidgetPush.forget(appWidgetIds)
+        appWidgetIds.forEach { FastRenderCache.invalidate(it) }
         CoroutineScope(Dispatchers.IO).launch {
             BlueprintStore.removeInstanceBindings(context, appWidgetIds)
         }

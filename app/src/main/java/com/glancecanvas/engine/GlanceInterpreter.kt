@@ -1,9 +1,11 @@
 package com.glancecanvas.engine
 
+import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -14,12 +16,15 @@ import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
 import androidx.glance.LocalSize
+import androidx.glance.action.Action
 import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
+import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.LinearProgressIndicator
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
+import androidx.glance.appwidget.action.actionSendBroadcast
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.lazy.LazyColumn as GlanceLazyColumn
 import androidx.glance.background
@@ -47,6 +52,7 @@ import androidx.glance.unit.ColorProvider
 import com.glancecanvas.schema.BlueprintJson
 import com.glancecanvas.schema.TapAction
 import com.glancecanvas.schema.UiNode
+import com.glancecanvas.widget.WidgetTapReceiver
 
 object GlanceInterpreter {
 
@@ -60,7 +66,7 @@ object GlanceInterpreter {
     ) {
         val tapModifier = if (onTap != null) {
             GlanceModifier.clickable(
-                actionRunCallback<BlueprintTapAction>(tapActionParameters(widgetId, onTap))
+                widgetTapAction(widgetId, onTap)
             )
         } else {
             GlanceModifier
@@ -85,7 +91,7 @@ object GlanceInterpreter {
     ) {
         val tapModifier = if (onTap != null) {
             GlanceModifier.clickable(
-                actionRunCallback<BlueprintTapAction>(tapActionParameters(widgetId, onTap))
+                widgetTapAction(widgetId, onTap)
             )
         } else {
             GlanceModifier
@@ -151,7 +157,7 @@ object GlanceInterpreter {
                 }
                 if (node.onTap != null) {
                     modifier = modifier.clickable(
-                        actionRunCallback<BlueprintTapAction>(tapActionParameters(widgetId, node.onTap))
+                        widgetTapAction(widgetId, node.onTap)
                     )
                 }
 
@@ -220,7 +226,7 @@ object GlanceInterpreter {
                 }
                 if (node.onTap != null) {
                     modifier = modifier.clickable(
-                        actionRunCallback<BlueprintTapAction>(tapActionParameters(widgetId, node.onTap))
+                        widgetTapAction(widgetId, node.onTap)
                     )
                 }
 
@@ -289,7 +295,7 @@ object GlanceInterpreter {
                 }
                 if (node.onTap != null) {
                     modifier = modifier.clickable(
-                        actionRunCallback<BlueprintTapAction>(tapActionParameters(widgetId, node.onTap))
+                        widgetTapAction(widgetId, node.onTap)
                     )
                 }
 
@@ -369,7 +375,7 @@ object GlanceInterpreter {
                 var modifier = extraModifier
                 if (node.onTap != null) {
                     modifier = modifier.clickable(
-                        actionRunCallback<BlueprintTapAction>(tapActionParameters(widgetId, node.onTap))
+                        widgetTapAction(widgetId, node.onTap)
                     )
                 }
                 Text(
@@ -404,7 +410,7 @@ object GlanceInterpreter {
                         )
                         .cornerRadius(node.cornerRadius.coerceAtLeast(0).dp)
                         .clickable(
-                            actionRunCallback<BlueprintTapAction>(tapActionParameters(widgetId, node.onTap))
+                            widgetTapAction(widgetId, node.onTap)
                         )
                         .padding(
                             horizontal = node.paddingHorizontal.coerceIn(4, 32).dp,
@@ -437,7 +443,7 @@ object GlanceInterpreter {
                         .fillMaxWidth()
                         .cornerRadius(12.dp)
                         .clickable(
-                            actionRunCallback<BlueprintTapAction>(tapActionParameters(widgetId, toggleAction))
+                            widgetTapAction(widgetId, toggleAction)
                         )
                         .padding(vertical = 4.dp),
                     verticalAlignment = Alignment.Vertical.CenterVertically
@@ -518,18 +524,14 @@ object GlanceInterpreter {
 
                                 if (!node.onTapActionName.isNullOrBlank()) {
                                     dotMod = dotMod.clickable(
-                                        actionRunCallback<BlueprintTapAction>(
-                                            tapActionParameters(
-                                                widgetId,
-                                                TapAction.JsAction(node.onTapActionName, index.toString())
-                                            )
+                                        widgetTapAction(
+                                            widgetId,
+                                            TapAction.JsAction(node.onTapActionName, index.toString())
                                         )
                                     )
                                 } else if (!prefix.isNullOrBlank()) {
                                     dotMod = dotMod.clickable(
-                                        actionRunCallback<BlueprintTapAction>(
-                                            tapActionParameters(widgetId, TapAction.Toggle("$prefix$index"))
-                                        )
+                                        widgetTapAction(widgetId, TapAction.Toggle("$prefix$index"))
                                     )
                                 }
                                 Box(modifier = dotMod) {}
@@ -570,7 +572,7 @@ object GlanceInterpreter {
                     .cornerRadius(node.cornerRadius.coerceAtLeast(0).dp)
                 if (node.onTap != null) {
                     badgeMod = badgeMod.clickable(
-                        actionRunCallback<BlueprintTapAction>(tapActionParameters(widgetId, node.onTap))
+                        widgetTapAction(widgetId, node.onTap)
                     )
                 }
                 Box(
@@ -612,7 +614,7 @@ object GlanceInterpreter {
                 }
                 if (node.onTap != null) {
                     imageModifier = imageModifier.clickable(
-                        actionRunCallback<BlueprintTapAction>(tapActionParameters(widgetId, node.onTap))
+                        widgetTapAction(widgetId, node.onTap)
                     )
                 }
 
@@ -853,6 +855,31 @@ object GlanceInterpreter {
             else -> ContentScale.Fit
         }
 
+    /**
+     * Builds the click [Action] for a widget tap.
+     *
+     * When the composing path knows the concrete `appWidgetId` (always true for home-screen
+     * widgets, via [LocalTapAppWidgetId]), taps go straight to [WidgetTapReceiver] with that id
+     * baked into a unique intent, so the tap can be answered with a direct `RemoteViews` push.
+     * Without an id, the legacy Glance `ActionCallback` route is used.
+     */
+    @Composable
+    private fun widgetTapAction(widgetId: String, action: TapAction): Action {
+        val appWidgetId = LocalTapAppWidgetId.current
+        if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) {
+            return actionRunCallback<BlueprintTapAction>(tapActionParameters(widgetId, action))
+        }
+        val context = LocalContext.current
+        return actionSendBroadcast(
+            WidgetTapReceiver.createIntent(
+                context = context,
+                appWidgetId = appWidgetId,
+                widgetId = widgetId,
+                action = action
+            )
+        )
+    }
+
     private fun tapActionParameters(widgetId: String, action: TapAction): ActionParameters {
         val actionJson = BlueprintJson.encodeToString(TapAction.serializer(), action)
         return actionParametersOf(
@@ -861,6 +888,12 @@ object GlanceInterpreter {
         )
     }
 }
+
+/**
+ * The home-screen `appWidgetId` that tap actions in the current composition belong to.
+ * Provided by [com.glancecanvas.widget.DynamicCanvasContent].
+ */
+val LocalTapAppWidgetId = staticCompositionLocalOf { AppWidgetManager.INVALID_APPWIDGET_ID }
 
 class BlueprintTapAction : ActionCallback {
     override suspend fun onAction(
@@ -874,7 +907,18 @@ class BlueprintTapAction : ActionCallback {
             BlueprintJson.decodeFromString(TapAction.serializer(), actionJson)
         }.getOrNull() ?: return
 
-        TapActionExecutor.execute(context, widgetId, action, glanceId)
+        // Legacy route for widgets still showing intents from an older render: resolve the
+        // concrete appWidgetId so the tap is still answered with a direct push.
+        val appWidgetId = runCatching {
+            GlanceAppWidgetManager(context).getAppWidgetId(glanceId)
+        }.getOrDefault(AppWidgetManager.INVALID_APPWIDGET_ID)
+        TapActionExecutor.execute(
+            context = context,
+            widgetId = widgetId,
+            action = action,
+            glanceId = glanceId,
+            appWidgetId = appWidgetId
+        )
     }
 
     companion object {
